@@ -48,7 +48,7 @@ LocalMusic/
 ├─ test/                   单元与组件测试
 ├─ docs/                   功能说明文档与截图（docs/功能说明.md、docs/screenshots/）
 ├─ server/                 可选伴生服务（Spring Boot 3.3 + MySQL 8）
-├─ .workflow/build-apk.yml Gitee Go 流水线：推送自动构建 Release APK
+├─ .github/workflows/     GitHub Actions：推送 / 打 tag 自动构建 Release APK
 ├─ pubspec.yaml            依赖与版本号
 └─ dist/                   本地构建产物输出目录（不提交，见 .gitignore）
 ```
@@ -70,7 +70,7 @@ LocalMusic/
 
 ```bash
 # 1. 拉取代码
-git clone https://gitee.com/chenmingxiang/lune-music.git
+git clone https://github.com/dklanglangai-sys/lune-music.git
 cd lune-music
 
 # 2. 安装依赖
@@ -110,33 +110,37 @@ flutter test        # 107 项单元与组件测试
 
 ---
 
-## 六、Gitee Go 流水线：推送自动构建 APK
+## 六、GitHub Actions 流水线：推送自动构建 APK
 
-仓库已内置流水线配置 [`.workflow/build-apk.yml`](.workflow/build-apk.yml)：推送 `master` 分支后自动在云端安装 Flutter 3.27.4 与 Android SDK，执行 `flutter build apk --release`，并把 `app-release.apk` 作为构建制品上传。
+仓库已内置工作流 [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)：向 `master` 推送、提交 Pull Request、打 `v*` 标签或手动触发时，自动在 GitHub 的 Ubuntu 运行器上执行 `flutter analyze`、`flutter test`、`flutter build apk --release`，并把 APK 作为构建产物上传。
 
-### 首次开启步骤
+### 如何拿到 APK
 
-1. 打开 Gitee 仓库页面 → 顶部「**流水线**」（Gitee Go），按提示开通（需要实名认证并绑定手机号；免费额度为每月 1000 核分，2C4G 约 500 分钟）。
-2. 在流水线页面选择仓库中的 `.workflow/build-apk.yml` 创建流水线（或新建流水线后引用该 YAML），保存并启用。
-3. 之后每次 `git push` 到 `master` 会自动触发；也可以在流水线页面手动点击「运行」。
-4. 构建完成后，在流水线详情的「**制品**」页下载 `lune-music-apk`（即 `app-release.apk`）。
+1. **方式一（推荐，任意一次构建）**：打开仓库页面 →「**Actions**」→ 选择最新一次 `Build Android APK` 运行 → 页面底部「**Artifacts**」下载 `lune-music-apk`，解压后即 `lune-music-release.apk`。
+2. **方式二（发版，自动创建 Release）**：推送一个版本标签，例如：
+   ```bash
+   git tag v5.0.0
+   git push origin v5.0.0
+   ```
+   工作流会自动构建并把 `lune-music-release.apk` 附加到同名的 GitHub Release（仓库「Releases」页可直接下载）。
+3. **方式三（手动触发）**：Actions → `Build Android APK` →「Run workflow」选择分支运行，无需改代码即可重新出包。
 
-### 流水线做了什么
+### 工作流做了什么
 
 | 步骤 | 内容 |
 | --- | --- |
-| 环境 | 借 `build@maven` 插件（JDK 17）作为执行壳，安装 `unzip wget xz git` |
-| Flutter | 从国内镜像下载 Flutter 3.27.4 stable 并解压到 `$HOME/flutter` |
-| Android SDK | 下载 commandline-tools，接受许可并安装 `platform-tools`、`platforms;android-35`、`build-tools;34.0.0 / 35.0.0` |
-| 构建 | `flutter pub get` → `flutter build apk --release` → 复制 `app-release.apk` 为 `lune-music-release.apk` |
-| 制品 | 通过 `publish@general_artifacts` 上传 `lune-music-release.apk` |
+| 环境 | `ubuntu-latest` + Temurin JDK 17 + `subosito/flutter-action` 安装 Flutter 3.27.4（stable，带缓存） |
+| Android SDK | 接受许可并确保 `platforms;android-35`、`build-tools;34.0.0 / 35.0.0` 已安装（GitHub 运行器自带 Android SDK） |
+| 校验 | `flutter pub get` → `flutter analyze` → `flutter test`（任一失败则不出包，保证产物可用） |
+| 构建 | `flutter build apk --release` → 复制为 `dist/lune-music-release.apk` |
+| 产物 | `actions/upload-artifact@v4` 上传 `lune-music-apk`；标签构建时由 `softprops/action-gh-release@v2` 附加到 Release |
 
 ### 注意事项
 
-- 首次构建需要下载 Flutter / Android SDK / Gradle 依赖，耗时较长（约 10–20 分钟）；Gitee Go 每个 stage 是独立容器，因此「装环境 + 编译」全部放在同一个 step 内。
-- 若你的网络访问 `dl.google.com` 较慢，可把 `build-apk.yml` 中 Android SDK 的下载地址替换为国内镜像（如 `https://mirrors.cloud.tencent.com/AndroidSDK/`）。
-- 流水线里使用的是 debug 签名，产物可直接安装；如需正式签名，请在 Gitee Go 的「变量设置」中配置 keystore（Base64）与密码，并在构建命令中写入 `key.properties` 后调整 `android/app/build.gradle` 的 `signingConfigs`。
-- 仓库内 `.workflow/` 目录名与文件名不要修改，否则 Gitee Go 不会识别。
+- 仓库需要启用 Actions（公开仓库免费；私有仓库消耗账户的 Actions 分钟数）。若在 Fork 的仓库里运行，请在自己的仓库页面开启 Actions。
+- 首次运行需要下载 Flutter SDK 与 Gradle 依赖，约 5–10 分钟；之后有缓存会快很多。
+- 工作流使用的是项目默认 debug 签名，产物可直接安装；正式发布请把 keystore 放到 GitHub Secrets（如 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`），在工作流中解码生成 `key.properties` 并配置 `android/app/build.gradle` 的 `signingConfigs.release`。
+- 构建出的版本号取自 `pubspec.yaml` 的 `version:`，发版前记得同时提高 `versionName` 与 `versionCode`（如 `5.0.0+1000000001`）。
 
 ---
 
@@ -160,7 +164,7 @@ java -jar target/lune-music-server-1.2.0.jar
 ### 5.0.0
 - 修复播放队列：顶部播放方式图标与四模式按钮（顺序播放 / 列表循环 / 单曲循环 / 随机播放）不同步；顶部圆钮改为动态图标并支持点击循环切换（顺序 → 列表循环 → 单曲循环 → 随机 → 顺序）。
 - 修复「我的 → 最近播放」面板内展开 / 收起无反应的问题（改为独立面板组件，即时生效）；最近播放改为**按天记录**：同一首歌当天重复播放只保留一条并刷新时间，不同日期各自保留，面板内按「今天 / 昨天 / 日期」分组显示。
-- 重新整理 README，新增 Gitee Go 自动构建 APK 流水线（`.workflow/build-apk.yml`）。
+- 重新整理 README，新增 GitHub Actions 自动构建 APK 工作流（`.github/workflows/build-apk.yml`）。
 
 ### 4.0.0
 - 按参考图重做首页（封面轮播 Hero、四格概览、竖条区块标题、柔和渐变歌单卡）、播放队列（全宽顶部圆角面板、四模式操作条、当前行高亮、双底部按钮、内嵌迷你播放器）、搜索页（胶囊搜索框、历史、热门搜索、结果筛选胶囊）、我的页（淡紫品牌卡、统计卡、听歌排行榜、快捷列表）；底部导航改为品牌下划线指示。
