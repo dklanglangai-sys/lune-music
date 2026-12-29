@@ -3,14 +3,18 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../app.dart';
 import '../models/track.dart';
+import '../screens/now_playing_screen.dart';
 import '../screens/blacklist_screen.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
 import 'common.dart';
-import 'cover_art.dart';
+import 'mini_player.dart';
 import 'play_mode_menu.dart';
+import 'cover_art.dart';
 import 'track_removal.dart';
 import 'track_row.dart' show EqBars;
 
@@ -46,7 +50,7 @@ class _QueueDrawerPanel extends StatefulWidget {
 }
 
 class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
-  static const double _rowExtent = 68;
+  static const double _rowExtent = 76;
 
   @override
   void initState() {
@@ -176,80 +180,179 @@ class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
     );
   }
 
+  Future<void> _confirmClear(BuildContext context, int count) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: '清空播放队列？',
+      message: '将停止播放并清空队列中的 $count 首歌曲。曲库和歌单不受影响。',
+      confirmLabel: '清空',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await context.read<PlayerController>().clearQueue();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final panelWidth = width >= 760 ? 420.0 : (width * 0.9).clamp(280.0, 420.0);
+    final topInset = MediaQuery.paddingOf(context).top;
     final player = context.watch<PlayerController>();
     final library = context.watch<LibraryController>();
     final queue = player.queue;
     final currentIndex = player.currentIndex;
+    final current = player.current;
+    final total = queue.fold<Duration>(Duration.zero, (sum, t) => sum + (t.duration ?? Duration.zero));
+    final dark = AppColors.isDark;
 
-    return SafeArea(
-      child: Align(
-        alignment: Alignment.centerLeft,
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(top: topInset + 4),
         child: Material(
           color: Colors.transparent,
           child: Container(
-            width: panelWidth,
+            width: double.infinity,
             height: double.infinity,
             decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: const BorderRadius.horizontal(right: Radius.circular(28)),
+              color: dark ? AppColors.surface : const Color(0xFFFBFAFF),
+              gradient: dark
+                  ? null
+                  : const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFEDE6FF), Color(0xFFF7F4FF), Color(0xFFFFFFFF), Color(0xFFFDFCFF)],
+                      stops: [0.0, 0.26, 0.72, 1.0],
+                    ),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
               boxShadow: AppShadows.floating,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
-                // ---------------------------------------------------- Header
+                // --------------------------------------------------- Handle
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: dark ? const Color(0x33FFFFFF) : const Color(0xFFD3CFE6),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                // --------------------------------------------------- Header
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
                   child: Row(
                     children: [
+                      Icon(Icons.graphic_eq_rounded, size: 28, color: AppColors.accent),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Row(
-                              children: [
-                                Text('播放队列', style: AppText.h2.copyWith(fontSize: 20)),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(8)),
-                                  child: Text('$currentIndex'.replaceAll('-1', '0'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.accentDeep)),
-                                ),
-                                Text(' / ${queue.length} 首', style: AppText.caption.copyWith(fontWeight: FontWeight.w600)),
-                              ],
-                            ),
+                            Text('播放队列', style: AppText.h2.copyWith(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
                             const SizedBox(height: 2),
                             Text(
-                              queue.isEmpty ? '队列为空' : '点按任意歌曲即可切换播放 · 支持移除与黑名单',
+                              queue.isEmpty
+                                  ? '队列为空'
+                                  : (currentIndex >= 0 && currentIndex < queue.length
+                                      ? '当前播放 ${currentIndex + 1} / ${queue.length} 首 · 约 ${formatDurationLong(total)}'
+                                      : '共 ${queue.length} 首 · 约 ${formatDurationLong(total)}'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppText.caption.copyWith(fontSize: 11.5),
+                              style: AppText.caption.copyWith(fontSize: 12, color: AppColors.sub),
                             ),
                           ],
                         ),
                       ),
-                      PlayModeMenu(
-                        size: 36,
-                        background: AppColors.fill,
+                      Container(
+                        decoration: BoxDecoration(
+                          color: dark ? AppColors.fill : Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: dark
+                              ? null
+                              : const [BoxShadow(color: Color(0x14000000), blurRadius: 10, offset: Offset(0, 3))],
+                        ),
+                        child: PlayModeMenu(size: 40, background: Colors.transparent, foreground: player.shuffle || player.repeat != RepeatMode.off ? AppColors.accent : AppColors.inkSoft),
                       ),
                       const SizedBox(width: 8),
-                      IconCircleButton(
-                        icon: Icons.close_rounded,
-                        size: 36,
-                        iconSize: 19,
-                        background: AppColors.fill,
-                        foreground: AppColors.inkSoft,
-                        tooltip: '关闭',
-                        onTap: () => Navigator.of(context).maybePop(),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: dark ? AppColors.fill : Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: dark
+                              ? null
+                              : const [BoxShadow(color: Color(0x14000000), blurRadius: 10, offset: Offset(0, 3))],
+                        ),
+                        child: IconCircleButton(
+                          icon: Icons.close_rounded,
+                          size: 40,
+                          iconSize: 20,
+                          background: Colors.transparent,
+                          foreground: AppColors.inkSoft,
+                          tooltip: '关闭',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Divider(height: 1, color: AppColors.lineSoft),
+                // ------------------------------------------- Play mode bar
+                if (queue.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: dark ? AppColors.surfaceAlt : Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AppColors.line.withOpacity(0.6)),
+                        boxShadow: dark
+                            ? null
+                            : const [BoxShadow(color: Color(0x0D171923), blurRadius: 14, offset: Offset(0, 4))],
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _QueueModeOption(
+                              icon: Icons.play_arrow_rounded,
+                              label: '顺序播放',
+                              selected: !player.shuffle && player.repeat == RepeatMode.off,
+                              onTap: () => player.setPlayMode(repeat: RepeatMode.off, shuffle: false),
+                            ),
+                          ),
+                          Expanded(
+                            child: _QueueModeOption(
+                              icon: Icons.repeat_rounded,
+                              label: '列表循环',
+                              selected: !player.shuffle && player.repeat == RepeatMode.all,
+                              onTap: () => player.setPlayMode(repeat: RepeatMode.all, shuffle: false),
+                            ),
+                          ),
+                          Expanded(
+                            child: _QueueModeOption(
+                              icon: Icons.repeat_one_rounded,
+                              label: '单曲循环',
+                              selected: !player.shuffle && player.repeat == RepeatMode.one,
+                              onTap: () => player.setPlayMode(repeat: RepeatMode.one, shuffle: false),
+                            ),
+                          ),
+                          Expanded(
+                            child: _QueueModeOption(
+                              icon: Icons.shuffle_rounded,
+                              label: '随机播放',
+                              selected: player.shuffle,
+                              onTap: () => player.setPlayMode(repeat: RepeatMode.off, shuffle: true),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 // ----------------------------------------------------- Queue
                 Expanded(
                   child: queue.isEmpty
@@ -262,7 +365,7 @@ class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
                       : ListView.builder(
                           controller: _scrollController,
                           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
                           itemExtent: _rowExtent,
                           itemCount: queue.length,
                           itemBuilder: (context, index) {
@@ -278,83 +381,142 @@ class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
                                 lightHaptic();
                                 player.playTrack(track, queue: queue, index: index);
                               },
-                              onRemove: () async {
-                                await player.removeFromQueue(index);
-                                if (context.mounted) showLuneSnack(context, '已从队列移除「${track.title}」');
-                              },
                               onMore: () => _showTrackMenu(context, track, index, isCurrent: isCurrent),
                             );
                           },
                         ),
                 ),
-                // ---------------------------------------------------- Footer
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceAlt,
-                    border: Border(top: BorderSide(color: AppColors.lineSoft)),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
-                  child: SafeArea(
-                    top: false,
+                // ------------------------------------------- Bottom actions
+                if (queue.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                     child: Row(
                       children: [
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          child: _QueueBottomAction(
+                            icon: Icons.block_rounded,
+                            label: library.blacklist.isEmpty ? '黑名单' : '黑名单 · ${library.blacklist.length}',
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(builder: (_) => const BlacklistScreen()),
                               );
                             },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.block_rounded, size: 16, color: AppColors.sub),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      library.blacklist.isEmpty ? '黑名单' : '黑名单 · ${library.blacklist.length}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.inkSoft),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                           ),
                         ),
-                        if (queue.isNotEmpty)
-                          TextButton.icon(
-                            onPressed: () async {
-                              final ok = await showConfirmDialog(
-                                context,
-                                title: '清空播放队列？',
-                                message: '将停止播放并清空队列中的 ${queue.length} 首歌曲。曲库和歌单不受影响。',
-                                confirmLabel: '清空',
-                                destructive: true,
-                              );
-                              if (!ok) return;
-                              await player.clearQueue();
-                              if (context.mounted) Navigator.of(context).maybePop();
-                            },
-                            icon: const Icon(Icons.delete_sweep_outlined, size: 17),
-                            label: const Text('清空队列', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.sub,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _QueueBottomAction(
+                            icon: Icons.delete_outline_rounded,
+                            label: '清空队列',
+                            onTap: () => _confirmClear(context, queue.length),
                           ),
+                        ),
                       ],
                     ),
                   ),
-                ),
+                // ----------------------------------------------- Mini player
+                if (current != null && queue.isNotEmpty)
+                  SafeArea(
+                    top: false,
+                    child: MiniPlayer(
+                      onOpen: () {
+                        final rootCtx = LuneApp.rootKey.currentContext;
+                        Navigator.of(context).maybePop();
+                        if (rootCtx != null) openNowPlaying(rootCtx);
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueModeOption extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _QueueModeOption({required this.icon, required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.accent;
+    final fg = selected ? accent : AppColors.sub;
+    return ScaleTap(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: double.infinity,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accentSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: fg),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppColors.accentDeep : fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueBottomAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _QueueBottomAction({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = AppColors.isDark;
+    return ScaleTap(
+      onTap: onTap,
+      pressedScale: 0.97,
+      child: Container(
+        height: 44,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: dark ? AppColors.surfaceAlt : Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: AppColors.line.withOpacity(0.6)),
+          boxShadow: dark
+              ? null
+              : const [BoxShadow(color: Color(0x0D171923), blurRadius: 12, offset: Offset(0, 4))],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 17, color: AppColors.inkSoft),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -368,7 +530,6 @@ class _QueueTile extends StatelessWidget {
   final bool playing;
   final bool loading;
   final VoidCallback onTap;
-  final VoidCallback onRemove;
   final VoidCallback onMore;
 
   const _QueueTile({
@@ -378,12 +539,12 @@ class _QueueTile extends StatelessWidget {
     required this.playing,
     required this.loading,
     required this.onTap,
-    required this.onRemove,
     required this.onMore,
   });
 
   @override
   Widget build(BuildContext context) {
+    final dark = AppColors.isDark;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ScaleTap(
@@ -391,33 +552,41 @@ class _QueueTile extends StatelessWidget {
         pressedScale: 0.985,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.fromLTRB(8, 7, 4, 7),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
           decoration: BoxDecoration(
-            color: current ? AppColors.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
-            border: current ? Border.all(color: AppColors.accent.withOpacity(0.22)) : null,
+            gradient: current
+                ? LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      AppColors.accentSoft,
+                      AppColors.accent.withOpacity(0.06),
+                    ],
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(22),
           ),
           child: Row(
             children: [
-              Stack(
-                children: [
-                  CoverArt(track: track, size: 46, radius: 12),
-                  if (current)
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(color: Colors.black.withOpacity(0.26), borderRadius: BorderRadius.circular(12)),
-                        child: Center(
-                          child: loading
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : playing
-                                  ? const EqBars(color: Colors.white, size: 16)
-                                  : const Icon(Icons.pause_rounded, size: 18, color: Colors.white),
+              SizedBox(
+                width: 44,
+                child: Center(
+                  child: current
+                      ? EqBars(color: AppColors.accent, size: 14)
+                      : Text(
+                          '${index + 1}'.padLeft(2, '0'),
+                          style: AppText.caption.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.faint,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ),
-                ],
+                ),
               ),
-              const SizedBox(width: 11),
+              CoverArt(track: track, size: 48, radius: 14, shadow: !dark),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -425,55 +594,49 @@ class _QueueTile extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        if (current) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            margin: const EdgeInsets.only(right: 5),
-                            decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(5)),
-                            child: const Text('正在播放', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
-                          ),
-                        ],
-                        Expanded(
+                        Flexible(
                           child: Text(
                             track.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.body.copyWith(
-                              fontSize: 14,
+                              fontSize: 14.5,
                               fontWeight: current ? FontWeight.w800 : FontWeight.w600,
                               color: current ? AppColors.accentDeep : AppColors.ink,
+                              height: 1.2,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      '${track.displayArtist}${track.isLocal ? '' : ' · ${track.sourceLabel}'}',
+                      track.displayArtist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.copyWith(fontSize: 11.5),
+                      style: AppText.caption.copyWith(fontSize: 11.5, height: 1.2, color: AppColors.sub),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Text(
+                formatDuration(track.duration),
+                style: AppText.caption.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: AppColors.sub,
+                ),
+              ),
               IconCircleButton(
-                icon: Icons.more_horiz_rounded,
+                icon: Icons.more_vert_rounded,
                 size: 32,
                 iconSize: 18,
                 background: Colors.transparent,
                 foreground: AppColors.sub,
                 tooltip: '歌曲操作',
                 onTap: onMore,
-              ),
-              IconCircleButton(
-                icon: Icons.close_rounded,
-                size: 32,
-                iconSize: 17,
-                background: Colors.transparent,
-                foreground: AppColors.faint,
-                tooltip: '从队列移除',
-                onTap: onRemove,
               ),
             ],
           ),

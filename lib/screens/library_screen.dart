@@ -25,23 +25,24 @@ import 'now_playing_screen.dart';
 // The local music page intentionally keeps a fixed dark, immersive look
 // (#080A12 / electric blue / neon purple / cyan) regardless of the app theme.
 class _Lib {
-  static const bg = Color(0xFF080A12);
-  static const surface = Color(0xFF0E1322);
-  static const blue = Color(0xFF168BFF);
-  static const purple = Color(0xFF8B5CF6);
-  static const cyan = Color(0xFF00D5FF);
-  static const text = Color(0xFFF4F7FF);
-  static const sub = Color(0xFF9AA5C4);
-  static const faint = Color(0xFF6C7899);
-  static const glass = Color(0x12FFFFFF);
-  static const stroke = Color(0x1FFFFFFF);
-  static const strokeStrong = Color(0x33FFFFFF);
-  static const brandGradient = LinearGradient(colors: [Color(0xFF168BFF), Color(0xFF8B5CF6)]);
-  static const playGradient = LinearGradient(colors: [Color(0xFF168BFF), Color(0xFF00D5FF)]);
+  // Lune 2.0 moonlight tokens (kept as a fixed immersive dark page).
+  static const bg = Color(0xFF090A10);
+  static const surface = Color(0xFF11131C);
+  static const blue = Color(0xFF9B83F5);
+  static const purple = Color(0xFF7858D8);
+  static const cyan = Color(0xFFA9C9F5);
+  static const text = Color(0xFFF5F4FA);
+  static const sub = Color(0xFFA0A1B0);
+  static const faint = Color(0xFF686B7B);
+  static const glass = Color(0x10FFFFFF);
+  static const stroke = Color(0x1CFFFFFF);
+  static const strokeStrong = Color(0x2EFFFFFF);
+  static const brandGradient = LinearGradient(colors: [Color(0xFF9B83F5), Color(0xFF7858D8)]);
+  static const playGradient = LinearGradient(colors: [Color(0xFF9B83F5), Color(0xFFA9C9F5)]);
   static const currentGradient = LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
-    colors: [Color(0x38168BFF), Color(0x2E8B5CF6)],
+    colors: [Color(0x269B83F5), Color(0x1F7858D8)],
   );
 }
 
@@ -349,7 +350,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
                   Container(
                     width: 5,
                     height: 5,
-                    decoration: const BoxDecoration(color: _Lib.cyan, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x9900D5FF), blurRadius: 6)]),
+                    decoration: const BoxDecoration(color: _Lib.cyan, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x8CA9C9F5), blurRadius: 6)]),
                   ),
                   const SizedBox(width: 6),
                   Flexible(
@@ -403,7 +404,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: _searchFocused ? _Lib.blue : _Lib.stroke, width: _searchFocused ? 1.4 : 1),
         boxShadow: _searchFocused
-            ? const [BoxShadow(color: Color(0x4D168BFF), blurRadius: 20, spreadRadius: -2, offset: Offset(0, 4))]
+            ? const [BoxShadow(color: Color(0x409B83F5), blurRadius: 20, spreadRadius: -2, offset: Offset(0, 4))]
             : const [BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 4))],
       ),
       child: TextField(
@@ -670,7 +671,7 @@ class _BackdropGlow extends StatelessWidget {
               height: 320,
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [Color(0x4D8B5CF6), Color(0x1F168BFF), Color(0x00080A12)], stops: [0, 0.55, 1]),
+                gradient: RadialGradient(colors: [Color(0x407858D8), Color(0x1F168BFF), Color(0x00080A12)], stops: [0, 0.55, 1]),
               ),
             ),
           ),
@@ -682,7 +683,7 @@ class _BackdropGlow extends StatelessWidget {
               height: 280,
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [Color(0x33168BFF), Color(0x00080A12)], stops: [0, 1]),
+                gradient: RadialGradient(colors: [Color(0x2E9B83F5), Color(0x00080A12)], stops: [0, 1]),
               ),
             ),
           ),
@@ -763,7 +764,7 @@ class _BrandPillButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: _Lib.brandGradient,
           borderRadius: BorderRadius.circular(21),
-          boxShadow: const [BoxShadow(color: Color(0x66168BFF), blurRadius: 18, spreadRadius: -2, offset: Offset(0, 6))],
+          boxShadow: const [BoxShadow(color: Color(0x529B83F5), blurRadius: 18, spreadRadius: -2, offset: Offset(0, 6))],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -789,7 +790,7 @@ class _ScanningBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0x1F168BFF),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0x4D168BFF)),
+        border: Border.all(color: const Color(0x409B83F5)),
       ),
       child: Row(
         children: [
@@ -853,7 +854,7 @@ class _PlayAllButtonState extends State<_PlayAllButton> with SingleTickerProvide
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
-                    boxShadow: const [BoxShadow(color: Color(0x73168BFF), blurRadius: 24, spreadRadius: -3, offset: Offset(0, 8))],
+                    boxShadow: const [BoxShadow(color: Color(0x4D9B83F5), blurRadius: 24, spreadRadius: -3, offset: Offset(0, 8))],
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(24),
@@ -927,8 +928,8 @@ class _SelectionBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: _Lib.glass,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0x40168BFF)),
-        boxShadow: const [BoxShadow(color: Color(0x26168BFF), blurRadius: 18, offset: Offset(0, 6))],
+        border: Border.all(color: const Color(0x389B83F5)),
+        boxShadow: const [BoxShadow(color: Color(0x1F9B83F5), blurRadius: 18, offset: Offset(0, 6))],
       ),
       child: Row(
         children: [
@@ -1016,8 +1017,8 @@ class _CategoryTabs extends StatelessWidget {
                     borderRadius: BorderRadius.circular(19),
                     boxShadow: tab == item.$1
                         ? const [
-                            BoxShadow(color: Color(0x59168BFF), blurRadius: 16, spreadRadius: -3, offset: Offset(0, 4)),
-                            BoxShadow(color: Color(0x338B5CF6), blurRadius: 14, spreadRadius: -4, offset: Offset(0, 2)),
+                            BoxShadow(color: Color(0x3D9B83F5), blurRadius: 16, spreadRadius: -3, offset: Offset(0, 4)),
+                            BoxShadow(color: Color(0x2E7858D8), blurRadius: 14, spreadRadius: -4, offset: Offset(0, 2)),
                           ]
                         : null,
                   ),
@@ -1130,17 +1131,17 @@ class _LibrarySongRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
           gradient: isCurrent ? _Lib.currentGradient : null,
-          color: isCurrent ? null : (selected ? const Color(0x26168BFF) : Colors.transparent),
+          color: isCurrent ? null : (selected ? const Color(0x1F9B83F5) : Colors.transparent),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
             color: isCurrent
-                ? const Color(0x66168BFF)
-                : (selected ? const Color(0x99168BFF) : Colors.transparent),
+                ? const Color(0x529B83F5)
+                : (selected ? const Color(0x8C9B83F5) : Colors.transparent),
           ),
           boxShadow: isCurrent
               ? const [
-                  BoxShadow(color: Color(0x33168BFF), blurRadius: 20, spreadRadius: -4, offset: Offset(0, 6)),
-                  BoxShadow(color: Color(0x268B5CF6), blurRadius: 18, spreadRadius: -6, offset: Offset(0, 4)),
+                  BoxShadow(color: Color(0x2E9B83F5), blurRadius: 20, spreadRadius: -4, offset: Offset(0, 6)),
+                  BoxShadow(color: Color(0x1F7858D8), blurRadius: 18, spreadRadius: -6, offset: Offset(0, 4)),
                 ]
               : null,
         ),
@@ -1245,7 +1246,7 @@ class _SongCover extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: isCurrent ? const Color(0x4D00D5FF) : const Color(0x40000000),
+            color: isCurrent ? const Color(0x40A9C9F5) : const Color(0x40000000),
             blurRadius: isCurrent ? 14 : 8,
             offset: const Offset(0, 4),
           ),
@@ -1278,7 +1279,7 @@ class _SongCover extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: isCurrent ? const Color(0xAA00D5FF) : _Lib.stroke,
+                    color: isCurrent ? const Color(0x96A9C9F5) : _Lib.stroke,
                     width: isCurrent ? 1.4 : 1,
                   ),
                 ),
@@ -1322,7 +1323,7 @@ class _AlbumCard extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: _Lib.brandGradient,
-                      boxShadow: const [BoxShadow(color: Color(0x66168BFF), blurRadius: 14, offset: Offset(0, 5))],
+                      boxShadow: const [BoxShadow(color: Color(0x529B83F5), blurRadius: 14, offset: Offset(0, 5))],
                     ),
                     child: const Icon(Icons.play_arrow_rounded, size: 22, color: Colors.white),
                   ),
@@ -1373,7 +1374,7 @@ class _ArtistCard extends StatelessWidget {
             Container(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: const Color(0x4D8B5CF6), width: 1.4),
+                border: Border.all(color: const Color(0x407858D8), width: 1.4),
               ),
               padding: const EdgeInsets.all(2),
               child: ClipOval(child: CoverArt(track: artist.representative, size: 46, radius: 23)),
@@ -1431,9 +1432,9 @@ class _EmptyLibrary extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: const LinearGradient(
-                colors: [Color(0x33168BFF), Color(0x338B5CF6)],
+                colors: [Color(0x2E9B83F5), Color(0x2E7858D8)],
               ),
-              border: Border.all(color: const Color(0x4D8B5CF6)),
+              border: Border.all(color: const Color(0x407858D8)),
             ),
             child: const Icon(Icons.library_music_rounded, size: 34, color: _Lib.cyan),
           ),

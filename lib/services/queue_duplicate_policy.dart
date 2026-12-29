@@ -89,7 +89,7 @@ QueueAddDecision resolveQueueAdd({
     case RepeatMode.all:
       return (RepeatMode.one, false);
     case RepeatMode.one:
-      return (RepeatMode.off, false);
+      return (RepeatMode.off, true);
   }
 }
 

@@ -597,19 +597,23 @@ class ImportShareResult {
 
 /// Lets the user paste a playlist / single-track share link or pick a playlist
 /// file, then either saves the playlist or locates & plays the shared song.
-Future<ImportShareResult?> showImportShareSheet(BuildContext context) {
+///
+/// [initialText] pre-fills the link field and parses it immediately; the search
+/// screen uses this when a share link is pasted straight into the search box.
+Future<ImportShareResult?> showImportShareSheet(BuildContext context, {String? initialText}) {
   return showModalBottomSheet<ImportShareResult>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withOpacity(0.32),
     constraints: const BoxConstraints(maxWidth: 540),
-    builder: (_) => const _ImportShareSheet(),
+    builder: (_) => _ImportShareSheet(initialText: initialText),
   );
 }
 
 class _ImportShareSheet extends StatefulWidget {
-  const _ImportShareSheet();
+  final String? initialText;
+  const _ImportShareSheet({this.initialText});
 
   @override
   State<_ImportShareSheet> createState() => _ImportShareSheetState();
@@ -622,6 +626,18 @@ class _ImportShareSheetState extends State<_ImportShareSheet> {
   String? _error;
   SharedPlaylist? _shared;
   Track? _sharedTrack;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialText?.trim() ?? '';
+    if (initial.isNotEmpty) {
+      _link.text = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fetch();
+      });
+    }
+  }
 
   @override
   void dispose() {

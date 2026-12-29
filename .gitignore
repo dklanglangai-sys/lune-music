@@ -56,3 +56,6 @@ app.*.map.json
 # ===== iOS =====
 /ios/Pods/
 /ios/.symlinks/
+
+# ===== 助手工作区数据 =====
+/.workbuddy/

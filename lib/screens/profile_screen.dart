@@ -9,13 +9,13 @@ import '../services/listen_together_controller.dart';
 import '../services/online_controller.dart';
 import '../services/player_controller.dart';
 import '../services/settings_controller.dart';
-import '../services/source_controller.dart';
 import '../services/stats_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/common.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/lune_logo.dart';
+import 'download_history_screen.dart';
 import 'equalizer_screen.dart';
 import 'listen_together_screen.dart';
 import 'share_center_screen.dart';
@@ -25,12 +25,14 @@ class ProfileScreen extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback? onOpenLibrary;
   final VoidCallback? onOpenPlaylists;
+  final VoidCallback? onOpenFavorites;
   const ProfileScreen({
     super.key,
     required this.onOpenSources,
     required this.onOpenSettings,
     this.onOpenLibrary,
     this.onOpenPlaylists,
+    this.onOpenFavorites,
   });
 
   @override
@@ -40,7 +42,6 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   StatsPeriod _period = StatsPeriod.day;
   bool _expandRanking = false;
-  bool _expandRecent = false;
 
   static const List<int> _sleepPresets = [15, 30, 45, 60, 90];
 
@@ -57,7 +58,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryController>();
-    final sources = context.watch<SourceController>();
     final settings = context.watch<SettingsController>();
     final stats = context.watch<ListeningStatsController>();
     final player = context.watch<PlayerController>();
@@ -80,43 +80,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('我的', style: AppText.h1),
-                      const SizedBox(height: 5),
-                      Text('听歌统计、最近播放、定时关闭与音效设置，都在这里', style: AppText.bodyMuted),
+                      Text('我的', style: AppText.h1.copyWith(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+                      const SizedBox(height: 4),
+                      Text('听见更好的自己', style: AppText.bodyMuted.copyWith(fontSize: 13)),
                     ],
                   ),
                 ),
                 const SizedBox(width: 10),
-                IconCircleButton(icon: Icons.settings_outlined, size: 42, tooltip: '设置', onTap: widget.onOpenSettings),
+                Tooltip(
+                  message: '设置',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onOpenSettings,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(Icons.settings_outlined, size: 26, color: AppColors.inkSoft),
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 18),
-            _overviewCard(context, library, sources, stats),
             const SizedBox(height: 16),
+            _brandCard(context, stats),
+            const SizedBox(height: 14),
             _statsCard(context, summary, stats, library),
-            const SizedBox(height: 16),
-            LayoutBuilder(builder: (context, constraints) {
-              final twoCol = constraints.maxWidth >= 820;
-              final recentCard = _recentCard(context, stats, player);
-              final sleepCard = _sleepTimerCard(context, player);
-              if (twoCol) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 6, child: recentCard),
-                    const SizedBox(width: 16),
-                    Expanded(flex: 5, child: sleepCard),
-                  ],
-                );
-              }
-              return Column(children: [sleepCard, const SizedBox(height: 16), recentCard]);
-            }),
-            const SizedBox(height: 16),
-            _equalizerCard(context, settings, player),
-            const SizedBox(height: 16),
-            _onlineCard(context, online, together),
-            const SizedBox(height: 16),
-            _moreRow(),
+            const SizedBox(height: 20),
+            _rankingSection(context, summary, library),
+            const SizedBox(height: 18),
+            _quickActionsCard(context, settings, player, online, together),
             const SizedBox(height: 24),
           ],
         ),
@@ -124,164 +115,123 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // -------------------------------------------------------------- Overview
-
-  Widget _overviewCard(BuildContext context, LibraryController library, SourceController sources, ListeningStatsController stats) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.lerp(AppColors.accentDeep, const Color(0xFF1B1A26), 0.58)!, const Color(0xFF15141C)],
-        ),
-        boxShadow: AppShadows.floating,
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -50,
-            top: -70,
-            child: Container(
-              width: 190,
-              height: 190,
-              decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [AppColors.accent.withOpacity(0.42), AppColors.accent.withOpacity(0.0)])),
-            ),
+  // ------------------------------------------------------------- Brand card
+  Widget _brandCard(BuildContext context, ListeningStatsController stats) {
+    final dark = AppColors.isDark;
+    final titleColor = dark ? Colors.white : const Color(0xFF1B1733);
+    final subColor = dark ? Colors.white.withOpacity(0.72) : const Color(0xFF50477A);
+    return ScaleTap(
+      onTap: widget.onOpenSettings,
+      pressedScale: 0.99,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? [const Color(0xFF2C2350), const Color(0xFF1A1730)]
+                : [const Color(0xFFE6DCFF), const Color(0xFFD2C2FF)],
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          border: Border.all(color: dark ? AppColors.accent.withOpacity(0.22) : Colors.white.withOpacity(0.55)),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.accent.withOpacity(dark ? 0.20 : 0.18),
+              blurRadius: 20,
+              spreadRadius: -6,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            LuneLogo(size: 58, radius: 29, shadow: true),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const LuneLogo(size: 52, radius: 16, shadow: true),
-                  const SizedBox(width: 13),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Lune', style: AppText.h2.copyWith(color: Colors.white, fontSize: 20)),
-                        const SizedBox(height: 3),
-                        Text('本地优先 · 数据源开放 · 累计聆听 ${formatListeningTime(stats.totalSecondsAll)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.62), fontWeight: FontWeight.w500)),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      Text('LuneMusic', style: AppText.h2.copyWith(color: titleColor, fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+                      const SizedBox(width: 7),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: dark ? Colors.white.withOpacity(0.14) : Colors.white.withOpacity(0.62),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Lv.1',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: dark ? const Color(0xFFDCD2FF) : AppColors.accentDeep),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '热爱音乐 · 享受生活 ~',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: subColor, fontWeight: FontWeight.w500),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  _overviewStat('${library.localCount}', '本地歌曲', () {
-                    if (widget.onOpenLibrary != null) widget.onOpenLibrary!();
-                  }),
-                  _overviewStat('${library.playlists.length + 1}', '歌单', () {
-                    if (widget.onOpenPlaylists != null) widget.onOpenPlaylists!();
-                  }),
-                  _overviewStat('${sources.enabledCount}', '已启用音源', widget.onOpenSources),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _overviewStat(String value, String label, VoidCallback onTap) {
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.only(right: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.08), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withOpacity(0.08))),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(value, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, height: 1.1)),
-              const SizedBox(height: 3),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11, fontWeight: FontWeight.w600)),
-            ],
-          ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 22, color: subColor),
+          ],
         ),
       ),
     );
   }
 
   // ----------------------------------------------------------------- Stats
+  ({String value, String unit}) _listenParts(int seconds) {
+    if (seconds <= 0) return (value: '0', unit: 'min');
+    final minutes = seconds ~/ 60;
+    if (minutes < 60) return (value: '$minutes', unit: 'min');
+    final hours = minutes / 60;
+    return (value: hours >= 100 ? hours.round().toString() : hours.toStringAsFixed(1), unit: 'h');
+  }
 
   Widget _statsCard(BuildContext context, StatsSummary summary, ListeningStatsController stats, LibraryController library) {
-    final ranked = summary.topTracks;
-    final visible = _expandRanking ? ranked : ranked.take(5).toList();
+    final periodLabel = _period == StatsPeriod.day ? '今日聆听' : (_period == StatsPeriod.month ? '本月聆听' : '今年聆听');
     return SoftCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      radius: 22,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: AppColors.successSoft, borderRadius: BorderRadius.circular(11)),
-                child: Icon(Icons.insights_rounded, size: 19, color: AppColors.green),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('听歌统计', style: AppText.h3.copyWith(fontSize: 16.5)),
-                    const SizedBox(height: 1),
-                    Text(summary.rangeLabel, style: AppText.caption.copyWith(fontSize: 11.5)),
-                  ],
-                ),
-              ),
-              SegmentedControl<StatsPeriod>(
-                selected: _period,
-                onChanged: (v) => setState(() {
-                  _period = v;
-                  _expandRanking = false;
-                }),
-                items: StatsPeriod.values.map((p) => (value: p, label: p.label, icon: null)).toList(),
-              ),
-            ],
+          SegmentedControl<StatsPeriod>(
+            expand: true,
+            selected: _period,
+            onChanged: (v) => setState(() {
+              _period = v;
+              _expandRanking = false;
+            }),
+            items: StatsPeriod.values.map((p) => (value: p, label: p.label, icon: null)).toList(),
           ),
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(formatListeningTime(summary.totalSeconds), style: AppText.h1.copyWith(fontSize: 27, letterSpacing: -0.6)),
-                    const SizedBox(height: 3),
-                    Text(
-                      _period == StatsPeriod.day ? '今日累计聆听' : (_period == StatsPeriod.month ? '本月累计聆听' : '今年累计聆听'),
-                      style: AppText.caption,
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                flex: 2,
+                flex: 7,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    _miniStat('${summary.plays}', '播放次数'),
-                    const SizedBox(width: 16),
-                    _miniStat('${summary.activeDays}', '活跃天数'),
+                    Expanded(child: _metric(_listenParts(summary.totalSeconds), periodLabel)),
+                    Expanded(child: _metric((value: '${summary.plays}', unit: ''), '播放次数')),
+                    Expanded(child: _metric(_listenParts(stats.totalSecondsAll), '累计时长')),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              SizedBox(width: 76, height: 48, child: _MiniTrendChart(bars: summary.chart, period: _period)),
             ],
           ),
-          const SizedBox(height: 14),
-          SizedBox(height: 132, child: _StatsChart(bars: summary.chart, period: _period)),
           if (!summary.hasData) ...[
             const SizedBox(height: 10),
             Container(
@@ -302,204 +252,346 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Text('歌曲排行榜', style: AppText.label.copyWith(fontSize: 11.5)),
-              const SizedBox(width: 8),
-              Expanded(child: Container(height: 1, color: AppColors.lineSoft)),
-              const SizedBox(width: 8),
-              Text(
-                _period == StatsPeriod.day ? '按今日播放次数' : (_period == StatsPeriod.month ? '按本月播放次数' : '按今年播放次数'),
-                style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (ranked.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-              child: Text('当前周期还没有歌曲播放记录', style: AppText.caption.copyWith(fontSize: 12)),
-            )
-          else ...[
-            ...List.generate(visible.length, (i) {
-              final t = visible[i];
-              final found = t.trackId.isNotEmpty ? library.trackById(t.trackId) : null;
-              final row = Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 26,
-                      height: 26,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: i == 0 ? AppColors.accentSoft : (i < 3 ? AppColors.fill : Colors.transparent), borderRadius: BorderRadius.circular(8)),
-                      child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: i == 0 ? AppColors.accent : AppColors.sub)),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                          Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text('${t.plays} 次播放', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.accentDeep, fontSize: 12)),
-                        const SizedBox(height: 1),
-                        Text(formatListeningTime(t.seconds), style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-              if (found == null) return row;
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _playTrack(found),
-                child: row,
-              );
-            }),
-            if (ranked.length > 5)
-              Center(
-                child: TextButton(
-                  onPressed: () => setState(() => _expandRanking = !_expandRanking),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.accentDeep, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  child: Text(_expandRanking ? '收起排行榜' : '展开全部 ${ranked.length} 首歌曲', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ),
-              ),
-            if (summary.topArtists.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('常听歌手', style: AppText.caption.copyWith(fontSize: 11.5, color: AppColors.faint, fontWeight: FontWeight.w600)),
-                  ...summary.topArtists.take(3).map((a) => TagBadge(label: '${a.name} · ${a.plays} 次', color: AppColors.purple)),
-                ],
-              ),
-            ],
-          ],
         ],
       ),
     );
   }
 
-  Widget _miniStat(String value, String label) {
+  Widget _metric(({String value, String unit}) v, String label) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(value, style: AppText.h3.copyWith(fontSize: 18)),
-        const SizedBox(height: 1),
-        Text(label, style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                v.value,
+                style: AppText.h2.copyWith(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.3, height: 1.1),
+              ),
+              if (v.unit.isNotEmpty) ...[
+                const SizedBox(width: 2),
+                Text(
+                  v.unit,
+                  style: AppText.caption.copyWith(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 10.5, color: AppColors.sub)),
       ],
     );
   }
 
-  // ---------------------------------------------------------- Recent plays
-
-  Widget _recentCard(BuildContext context, ListeningStatsController stats, PlayerController player) {
-    final recent = stats.recentPlays;
-    final visible = _expandRecent ? recent : recent.take(6).toList();
-    return SoftCard(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: AppColors.blueSoft, borderRadius: BorderRadius.circular(11)),
-                child: Icon(Icons.history_rounded, size: 19, color: AppColors.blue),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('最近播放', style: AppText.h3.copyWith(fontSize: 16.5)),
-                    const SizedBox(height: 1),
-                    Text(recent.isEmpty ? '播放过的歌曲会按时间记录在这里' : '最近 ${recent.length} 首 · 记录每首歌的播放足迹', style: AppText.caption.copyWith(fontSize: 11.5)),
-                  ],
-                ),
-              ),
-              if (recent.isNotEmpty)
-                Text('${recent.length} 首', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.sub)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (recent.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.queue_music_rounded, size: 18, color: AppColors.faint),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('还没有最近播放记录，去首页挑一首歌开始聆听吧。', style: AppText.caption.copyWith(fontSize: 12, height: 1.45))),
-                ],
-              ),
-            )
-          else ...[
-            ...List.generate(visible.length, (i) {
-              final entry = visible[i];
-              final track = entry.track;
-              final isCurrent = player.current?.id == track.id;
-              return InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => _playTrack(track),
+  // -------------------------------------------------------------- Ranking
+  Widget _rankingSection(BuildContext context, StatsSummary summary, LibraryController library) {
+    final ranked = summary.topTracks;
+    final top = ranked.take(3).toList();
+    final canExpand = ranked.length > 3;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.local_fire_department_rounded, size: 19, color: AppColors.accent),
+            const SizedBox(width: 5),
+            Text('听歌排行榜', style: AppText.h2.copyWith(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+            const Spacer(),
+            if (canExpand)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _expandRanking = !_expandRanking),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          CoverArt(track: track, size: 42, radius: 11),
-                          if (isCurrent)
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(color: Colors.black.withOpacity(0.28), borderRadius: BorderRadius.circular(11)),
-                              child: Icon(player.isPlaying ? Icons.graphic_eq_rounded : Icons.pause_rounded, size: 18, color: Colors.white),
-                            ),
-                        ],
+                      Text(
+                        _expandRanking ? '收起' : '更多',
+                        style: AppText.caption.copyWith(fontSize: 12.5, color: AppColors.sub, fontWeight: FontWeight.w600),
                       ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5, color: isCurrent ? AppColors.accentDeep : AppColors.ink)),
-                            const SizedBox(height: 1),
-                            Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(formatDate(entry.playedAt), style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
+                      const SizedBox(width: 1),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.sub),
                     ],
                   ),
                 ),
-              );
-            }),
-            if (recent.length > 6)
-              Center(
-                child: TextButton(
-                  onPressed: () => setState(() => _expandRecent = !_expandRecent),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.accentDeep, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  child: Text(_expandRecent ? '收起' : '查看全部 ${recent.length} 首', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ),
               ),
           ],
+        ),
+        const SizedBox(height: 12),
+        if (ranked.isEmpty)
+          SoftCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            radius: 18,
+            child: Row(
+              children: [
+                Icon(Icons.bar_chart_rounded, size: 20, color: AppColors.faint),
+                const SizedBox(width: 10),
+                Expanded(child: Text('当前周期还没有歌曲播放记录，播放几首歌就会出现在这里。', style: AppText.caption.copyWith(fontSize: 12, height: 1.45))),
+              ],
+            ),
+          )
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < top.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: _rankCoverCard(context, i, top[i], library)),
+              ],
+              for (var i = top.length; i < 3; i++) ...[
+                const SizedBox(width: 12),
+                const Expanded(child: SizedBox.shrink()),
+              ],
+            ],
+          ),
+        if (canExpand && _expandRanking) ...[
+          const SizedBox(height: 12),
+          SoftCard(
+            padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
+            radius: 20,
+            child: Column(
+              children: [
+                for (var i = 3; i < ranked.length; i++) _rankListRow(context, i, ranked[i], library),
+              ],
+            ),
+          ),
         ],
+        if (summary.topArtists.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('常听歌手', style: AppText.caption.copyWith(fontSize: 11.5, color: AppColors.faint, fontWeight: FontWeight.w600)),
+              ...summary.topArtists.take(3).map((a) => TagBadge(label: '${a.name} · ${a.plays} 次', color: AppColors.purple)),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Track _rankTrack(String trackId, String title, String artist) {
+    return Track(
+      id: trackId.isEmpty ? 'rank_$title' : trackId,
+      title: title,
+      artist: artist,
+      album: '',
+      origin: TrackOrigin.local,
+    );
+  }
+
+  Widget _rankCoverCard(BuildContext context, int i, StatsTrack t, LibraryController library) {
+    final found = t.trackId.isNotEmpty ? library.trackById(t.trackId) : null;
+    final coverTrack = found ?? _rankTrack(t.trackId, t.title, t.artist);
+    final card = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 1,
+          child: CoverArt(track: coverTrack, size: 120, radius: 18, shadow: false, showTitle: false),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            SizedBox(
+              width: 20,
+              child: i == 0
+                  ? const Icon(Icons.workspace_premium_rounded, size: 18, color: Color(0xFFF0B33C))
+                  : Text(
+                      '${i + 1}',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: i == 1 ? const Color(0xFF7C8AA5) : const Color(0xFFC08356),
+                        height: 1.1,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body.copyWith(fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11)),
+      ],
+    );
+    if (found == null) return card;
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _playTrack(found), child: card);
+  }
+
+  Widget _rankListRow(BuildContext context, int i, StatsTrack t, LibraryController library) {
+    final found = t.trackId.isNotEmpty ? library.trackById(t.trackId) : null;
+    final coverTrack = found ?? _rankTrack(t.trackId, t.title, t.artist);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24,
+            child: Text('${i + 1}', style: AppText.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.sub)),
+          ),
+          CoverArt(track: coverTrack, size: 40, radius: 11),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                const SizedBox(height: 1),
+                Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('${t.plays} 次', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.accentDeep, fontSize: 12)),
+              const SizedBox(height: 1),
+              Text(formatListeningTime(t.seconds), style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (found == null) return row;
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _playTrack(found), child: row);
+  }
+
+  // ------------------------------------------------------------ Quick actions
+  Widget _quickActionsCard(
+    BuildContext context,
+    SettingsController settings,
+    PlayerController player,
+    OnlineController online,
+    ListenTogetherController together,
+  ) {
+    final sleepActive = player.sleepTimerActive;
+    return SoftCard(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+      radius: 24,
+      child: Column(
+        children: [
+          _quickRow(
+            icon: Icons.tune_rounded,
+            label: '均衡器',
+            subtitle: settings.eqEnabled ? '已开启 · ${settings.eqPresetLabel}' : null,
+            onTap: () => _openPanel(context, _equalizerCard(context, settings, player)),
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.access_time_rounded,
+            label: '定时关闭',
+            subtitle: sleepActive ? '已开启' : null,
+            onTap: () => _openPanel(context, _sleepTimerCard(context, player)),
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.cloud_outlined,
+            label: '在线服务',
+            subtitle: online.isConnected ? online.statusLabel : null,
+            onTap: () => _openPanel(context, _onlineCard(context, online, together)),
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.download_outlined,
+            label: '下载管理',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadHistoryScreen())),
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.star_border_rounded,
+            label: '我喜欢的音乐',
+            onTap: () {
+              if (widget.onOpenFavorites != null) {
+                widget.onOpenFavorites!();
+              } else {
+                widget.onOpenPlaylists?.call();
+              }
+            },
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.bar_chart_rounded,
+            label: '最近播放',
+            onTap: () => _openPanel(context, const _RecentPlaysPanel()),
+          ),
+          _quickDivider(),
+          _quickRow(
+            icon: Icons.settings_outlined,
+            label: '设置中心',
+            onTap: widget.onOpenSettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickRow({required IconData icon, required String label, String? subtitle, required VoidCallback onTap}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: AppColors.inkSoft),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Text(label, style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 14)),
+            ),
+            if (subtitle != null) ...[
+              Text(subtitle, style: AppText.caption.copyWith(fontSize: 11.5, color: AppColors.accentDeep, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 6),
+            ],
+            Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.faint),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickDivider() => Padding(
+        padding: const EdgeInsets.only(left: 45),
+        child: Divider(height: 1, color: AppColors.lineSoft),
+      );
+
+  void _openPanel(BuildContext context, Widget child) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withOpacity(0.32),
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.82),
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(28), boxShadow: AppShadows.floating),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: AppColors.fillStrong, borderRadius: BorderRadius.circular(2))),
+                child,
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -808,33 +900,155 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _moreRow() {
+
+}
+
+/// Recent plays panel shown in the bottom sheet from「我的 → 最近播放」.
+/// Keeps its own expand state so 展开 / 收起 works instantly inside the sheet,
+/// and groups entries by day (今天 / 昨天 / 日期).
+class _RecentPlaysPanel extends StatefulWidget {
+  const _RecentPlaysPanel();
+
+  @override
+  State<_RecentPlaysPanel> createState() => _RecentPlaysPanelState();
+}
+
+class _RecentPlaysPanelState extends State<_RecentPlaysPanel> {
+  static const int _collapsedCount = 6;
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = context.watch<ListeningStatsController>();
+    final player = context.watch<PlayerController>();
+    final recent = stats.recentPlays;
+    final now = DateTime.now();
+    final visible = _expanded ? recent : recent.take(_collapsedCount).toList();
+
+    final dayCounts = <String, int>{};
+    for (final e in recent) {
+      final label = recentDayLabel(e.playedAt, now);
+      dayCounts[label] = (dayCounts[label] ?? 0) + 1;
+    }
+
+    final rows = <Widget>[];
+    String? lastDay;
+    for (final entry in visible) {
+      final dayLabel = recentDayLabel(entry.playedAt, now);
+      if (dayLabel != lastDay) {
+        lastDay = dayLabel;
+        rows.add(_RecentDayHeader(label: dayLabel, count: dayCounts[dayLabel] ?? 0));
+      }
+      rows.add(_recentRow(context, entry, player));
+    }
+
     return SoftCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      radius: 18,
-      onTap: widget.onOpenSettings,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(color: AppColors.blueSoft, borderRadius: BorderRadius.circular(11)),
+                child: Icon(Icons.history_rounded, size: 19, color: AppColors.blue),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('最近播放', style: AppText.h3.copyWith(fontSize: 16.5)),
+                    const SizedBox(height: 1),
+                    Text(
+                      recent.isEmpty ? '播放过的歌曲会按天记录在这里' : '按天记录 · 共 ${recent.length} 条播放足迹',
+                      style: AppText.caption.copyWith(fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              if (recent.isNotEmpty)
+                Text('${recent.length} 条', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.sub)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (recent.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.queue_music_rounded, size: 18, color: AppColors.faint),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('还没有最近播放记录，去首页挑一首歌开始聆听吧。', style: AppText.caption.copyWith(fontSize: 12, height: 1.45))),
+                ],
+              ),
+            )
+          else ...[
+            ...rows,
+            if (recent.length > _collapsedCount)
+              Center(
+                child: TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.accentDeep,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(_expanded ? '收起' : '查看全部 ${recent.length} 条', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _recentRow(BuildContext context, RecentPlay entry, PlayerController player) {
+    final track = entry.track;
+    final isCurrent = player.current?.id == track.id;
+    final t = entry.playedAt;
+    final clock = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => context.read<PlayerController>().playTrackKeepQueue(track),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
         child: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(color: AppColors.fill, borderRadius: BorderRadius.circular(10)),
-              child: Icon(Icons.settings_outlined, size: 17, color: AppColors.sub),
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                CoverArt(track: track, size: 42, radius: 11),
+                if (isCurrent)
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.28), borderRadius: BorderRadius.circular(11)),
+                    child: Icon(player.isPlaying ? Icons.graphic_eq_rounded : Icons.pause_rounded, size: 18, color: Colors.white),
+                  ),
+              ],
             ),
             const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('打开设置中心', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5, color: isCurrent ? AppColors.accentDeep : AppColors.ink),
+                  ),
                   const SizedBox(height: 1),
-                  Text('歌词动画、通知栏与桌面小组件、数据源、下载目录与关于', style: AppText.caption.copyWith(fontSize: 11.5)),
+                  Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.faint),
+            const SizedBox(width: 8),
+            Text(clock, style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint, fontFeatures: const [FontFeature.tabularFigures()])),
           ],
         ),
       ),
@@ -842,68 +1056,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-class _StatsChart extends StatelessWidget {
+class _RecentDayHeader extends StatelessWidget {
+  final String label;
+  final int count;
+  const _RecentDayHeader({required this.label, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Row(
+        children: [
+          Container(width: 3, height: 12, decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 6),
+          Text(label, style: AppText.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.inkSoft, fontSize: 12)),
+          const SizedBox(width: 6),
+          Text('$count 首', style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniTrendChart extends StatelessWidget {
   final List<StatsBar> bars;
   final StatsPeriod period;
-  const _StatsChart({required this.bars, required this.period});
+  const _MiniTrendChart({required this.bars, required this.period});
 
   @override
   Widget build(BuildContext context) {
     if (bars.isEmpty) return const SizedBox.shrink();
-    final maxValue = bars.fold<int>(0, (m, b) => b.seconds > m ? b.seconds : m);
-    final dense = bars.length > 14;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: List.generate(bars.length, (i) {
-        final bar = bars[i];
-        final value = bar.seconds;
-        final ratio = maxValue <= 0 ? 0.0 : value / maxValue;
-        final height = maxValue <= 0 ? 3.0 : (5 + ratio * 92).clamp(5.0, 97.0);
-        final label = bar.label;
-        String shownLabel = '';
-        if (!dense) {
-          shownLabel = label;
-        } else if (period == StatsPeriod.month) {
-          if (i == 0 || i == bars.length - 1 || (i + 1) % 5 == 0) shownLabel = '$label';
-        }
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1.5),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 360),
-                      curve: Curves.easeOutCubic,
-                      height: height,
-                      decoration: BoxDecoration(
-                        gradient: bar.highlight ? AppColors.brandGradient : null,
-                        color: bar.highlight ? null : (value > 0 ? const Color(0xFFD9D9E6) : const Color(0xFFECECF1)),
-                        borderRadius: BorderRadius.circular(dense ? 3 : 6),
-                      ),
-                    ),
+    final tail = bars.length > 12 ? bars.sublist(bars.length - 12) : bars;
+    final maxV = tail.fold<int>(0, (m, b) => b.seconds > m ? b.seconds : m);
+    return LayoutBuilder(builder: (context, constraints) {
+      final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 46.0;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final b in tail)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1.2),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  height: maxV <= 0 ? 4 : 4 + (b.seconds / maxV) * (maxH - 4),
+                  decoration: BoxDecoration(
+                    gradient: (b.highlight || (maxV > 0 && b.seconds == maxV)) ? AppColors.brandGradient : null,
+                    color: (b.highlight || (maxV > 0 && b.seconds == maxV))
+                        ? null
+                        : (b.seconds > 0 ? AppColors.accent.withOpacity(AppColors.isDark ? 0.40 : 0.28) : AppColors.fill),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
-                const SizedBox(height: 5),
-                SizedBox(
-                  height: 14,
-                  child: Text(
-                    shownLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.visible,
-                    softWrap: false,
-                    style: TextStyle(fontSize: dense ? 9 : 10.5, fontWeight: bar.highlight ? FontWeight.w700 : FontWeight.w500, color: bar.highlight ? AppColors.accentDeep : AppColors.faint),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        );
-      }),
-    );
+        ],
+      );
+    });
   }
 }
 

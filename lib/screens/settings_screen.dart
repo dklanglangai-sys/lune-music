@@ -365,7 +365,7 @@ class SettingsScreen extends StatelessWidget {
                 // ------------------------------------------------- About
                 _groupTitle('关于'),
                 _group([
-                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 1.9.0'),
+                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.0.0'),
                   _divider(),
                   _InfoRow(icon: Icons.memory_rounded, color: AppColors.blue, title: '脚本引擎', trailing: 'QuickJS · 本地沙箱'),
                   _divider(),
@@ -415,7 +415,9 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _brandCard(BuildContext context, LibraryController library, SourceController sources, OnlineController online) {
-    final dark = AppColors.accentDeep;
+    final isDark = AppColors.isDark;
+    final titleColor = isDark ? Colors.white : AppColors.ink;
+    final subColor = isDark ? Colors.white.withOpacity(0.68) : AppColors.sub;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -424,9 +426,12 @@ class SettingsScreen extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color.lerp(AppColors.accent, dark, 0.25)!, AppColors.accentWarm],
+          colors: isDark
+              ? [Color.lerp(AppColors.accentDeep, const Color(0xFF17161F), 0.72)!, const Color(0xFF101118)]
+              : const [Color(0xFFFFFFFF), Color(0xFFF3F0FB)],
         ),
-        boxShadow: [BoxShadow(color: AppColors.accent.withOpacity(0.30), blurRadius: 24, offset: const Offset(0, 10))],
+        border: Border.all(color: isDark ? AppColors.accent.withOpacity(0.22) : AppColors.line),
+        boxShadow: AppShadows.floating,
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -437,7 +442,12 @@ class SettingsScreen extends StatelessWidget {
             child: Container(
               width: 190,
               height: 190,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(0.10)),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [AppColors.accent.withOpacity(isDark ? 0.22 : 0.14), AppColors.accent.withOpacity(0.0)],
+                ),
+              ),
             ),
           ),
           Row(
@@ -448,11 +458,11 @@ class SettingsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('LuneMusic', style: AppText.h2.copyWith(color: Colors.white, fontSize: 22)),
+                    Text('Lune', style: AppText.h2.copyWith(color: titleColor, fontSize: 22, letterSpacing: 0.2)),
                     const SizedBox(height: 4),
                     Text(
                       '本地优先 · 数据源开放 · ${library.localCount} 首歌曲 · ${sources.enabledCount} 个数据源',
-                      style: TextStyle(fontSize: 12.5, color: Colors.white.withOpacity(0.88), fontWeight: FontWeight.w500, height: 1.45),
+                      style: TextStyle(fontSize: 12.5, color: subColor, fontWeight: FontWeight.w500, height: 1.45),
                     ),
                   ],
                 ),

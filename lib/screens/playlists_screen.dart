@@ -563,10 +563,10 @@ class _PlaylistHero extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: dark
-              ? const [Color(0xFF252532), Color(0xFF1A1A22), Color(0xFF1F1B27)]
-              : const [Color(0xFFFFFFFF), Color(0xFFFBF7F6), Color(0xFFFFF4EF)],
+              ? const [Color(0xFF1C1B2A), Color(0xFF141520), Color(0xFF191627)]
+              : const [Color(0xFFFFFFFF), Color(0xFFF8F7FC), Color(0xFFF2EFFA)],
         ),
-        border: Border.all(color: dark ? Colors.white.withOpacity(0.07) : Colors.white),
+        border: Border.all(color: dark ? Colors.white.withOpacity(0.07) : AppColors.line),
         boxShadow: AppShadows.floating,
       ),
       clipBehavior: Clip.antiAlias,

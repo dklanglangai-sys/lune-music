@@ -98,6 +98,7 @@ class _AppShellState extends State<AppShell> {
         onOpenSettings: _openSettings,
         onOpenLibrary: _openLibrary,
         onOpenPlaylists: _openPlaylists,
+        onOpenFavorites: () => _openPlaylist('favorites'),
       ),
     ];
     final content = _GestureNav(
@@ -424,7 +425,7 @@ class _BottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 5, 8, 6),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 4),
           child: Row(
             children: List.generate(_destinations.length, (i) {
               final d = _destinations[i];
@@ -436,27 +437,29 @@ class _BottomNav extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 46,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: active ? AppColors.accentSoft : Colors.transparent,
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Icon(
-                          active ? d.activeIcon : d.icon,
-                          size: 21,
-                          color: active ? AppColors.accent : AppColors.sub,
-                        ),
+                      Icon(
+                        active ? d.activeIcon : d.icon,
+                        size: 23,
+                        color: active ? AppColors.accent : AppColors.sub,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         d.label,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: active ? FontWeight.w700 : FontWeight.w600,
                           color: active ? AppColors.accentDeep : AppColors.sub,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        width: active ? 18 : 0,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ],

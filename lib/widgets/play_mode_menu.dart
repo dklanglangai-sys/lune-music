@@ -6,10 +6,10 @@ import '../services/queue_duplicate_policy.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
 
-/// One-tap playback-mode button (顺序播放 → 列表循环 → 单曲循环 → 顺序播放).
+/// One-tap playback-mode button (顺序播放 → 列表循环 → 单曲循环 → 随机播放 → 顺序播放).
 ///
 /// Tapping cycles the mode directly without opening a popup; the icon always
-/// reflects the active mode. Used in the play queue drawer.
+/// reflects the active mode, staying in sync with the queue drawer's mode bar.
 class PlayModeMenu extends StatelessWidget {
   final double size;
   final Color? background;

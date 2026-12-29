@@ -28,13 +28,13 @@ class MiniPlayer extends StatelessWidget {
 
   const MiniPlayer({super.key, required this.onOpen, this.wide = false, this.forceDark = false});
 
-  static const _darkText = Color(0xFFF4F7FF);
-  static const _darkSub = Color(0xFF9AA5C4);
-  static const _darkLine = Color(0x26FFFFFF);
-  static const _darkCard = Color(0xEE0F1526);
-  static const _blue = Color(0xFF168BFF);
-  static const _purple = Color(0xFF8B5CF6);
-  static const _cyan = Color(0xFF00D5FF);
+  static const _darkText = Color(0xFFF5F4FA);
+  static const _darkSub = Color(0xFFA0A1B0);
+  static const _darkLine = Color(0x1FFFFFFF);
+  static const _darkCard = Color(0xEE11131C);
+  static const _blue = Color(0xFF9278E8);
+  static const _purple = Color(0xFF7A5DD6);
+  static const _cyan = Color(0xFF91B4E9);
 
   LinearGradient get _brandGradient =>
       forceDark ? const LinearGradient(colors: [_blue, _purple]) : AppColors.brandGradient;
@@ -45,7 +45,6 @@ class MiniPlayer extends StatelessWidget {
   Color get _titleColor => forceDark ? _darkText : AppColors.ink;
   Color get _subColor => forceDark ? _darkSub : AppColors.sub;
   Color get _iconColor => forceDark ? _darkText : AppColors.ink;
-  Color get _mutedIconColor => forceDark ? const Color(0xFFB8C4E0) : AppColors.inkSoft;
 
   @override
   Widget build(BuildContext context) {
@@ -84,14 +83,14 @@ class MiniPlayer extends StatelessWidget {
   List<Widget> _controls(
     BuildContext context,
     PlayerController player, {
-    double iconSize = 26,
-    double playSize = 38,
-    double queueSize = 23,
+    double iconSize = 24,
+    double playSize = 36,
+    double queueSize = 21,
     bool darkNeon = false,
   }) {
     final iconColor = darkNeon ? Colors.white : _iconColor;
-    final queueColor = darkNeon ? const Color(0xFF9FE8FF) : _mutedIconColor;
-    final pad = playSize < 36 ? 5.0 : 6.0;
+    final queueColor = darkNeon ? const Color(0xFFC4B4FF) : AppColors.accent;
+    final pad = playSize < 34 ? 4.5 : 5.5;
     return [
       _QueueSwipeButton(
         onTap: () => openQueueDrawer(context),
@@ -108,7 +107,13 @@ class MiniPlayer extends StatelessWidget {
           child: Icon(Icons.skip_previous_rounded, size: iconSize, color: iconColor),
         ),
       ),
-      _PlayButton(player: player, size: playSize, iconSize: playSize * 0.63, gradient: _brandGradient, glowColor: forceDark ? const Color(0x55168BFF) : null),
+      _PlayButton(
+        player: player,
+        size: playSize,
+        iconSize: playSize * 0.62,
+        gradient: _brandGradient,
+        glowColor: forceDark ? const Color(0x4D9278E8) : null,
+      ),
       GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => player.next(),
@@ -129,7 +134,7 @@ class MiniPlayer extends StatelessWidget {
           track.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w700, color: titleColor ?? _titleColor, height: 1.25),
+          style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w700, color: titleColor ?? _titleColor, height: 1.22),
         ),
         const SizedBox(height: 2),
         Text(
@@ -139,17 +144,17 @@ class MiniPlayer extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
             color: player.error != null ? const Color(0xFFE5484D) : (subColor ?? _subColor),
-            height: 1.25,
+            height: 1.22,
           ),
         ),
       ],
     );
   }
 
-  Widget _progressTrack({required double progress, double height = 3, Color? trackColor, double radius = 3, EdgeInsetsGeometry? margin}) {
+  Widget _progressTrack({required double progress, double height = 2.5, Color? trackColor, double radius = 3, EdgeInsetsGeometry? margin}) {
     final bar = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox(
@@ -170,83 +175,80 @@ class MiniPlayer extends StatelessWidget {
     return margin == null ? bar : Padding(padding: margin, child: bar);
   }
 
-  // 1. Classic bottom bar (original look).
+  // 1. Classic compact bottom bar (light pearl surface, thin bottom progress).
   Widget _buildClassic(BuildContext context, PlayerController player, Track track) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onOpen,
       child: Container(
         decoration: BoxDecoration(
-          color: forceDark ? const Color(0xF20B1020) : AppColors.navBar,
-          border: Border(top: BorderSide(color: forceDark ? _darkLine : AppColors.lineSoft)),
+          color: forceDark ? const Color(0xF211131C) : AppColors.navBar,
+          border: Border(top: BorderSide(color: forceDark ? _darkLine : AppColors.line)),
+          boxShadow: forceDark
+              ? const [BoxShadow(color: Color(0x33000000), blurRadius: 16, offset: Offset(0, -4))]
+              : const [BoxShadow(color: Color(0x0F171923), blurRadius: 16, offset: Offset(0, -4))],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(height: 2.5, child: _progressTrack(progress: player.progress, height: 2.5, radius: 0)),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(14, 7, 8, 7),
               child: Row(
                 children: [
-                  CoverArt(track: track, size: 44, radius: 11, shadow: true),
+                  CoverArt(track: track, size: 46, radius: 13, shadow: !forceDark),
                   const SizedBox(width: 11),
                   Expanded(child: _titleBlock(player, track)),
-                  const SizedBox(width: 2),
                   ..._controls(context, player),
                 ],
               ),
             ),
+            _progressTrack(progress: player.progress, height: 2, radius: 0),
           ],
         ),
       ),
     );
   }
 
-  // 2. Floating glass card with inner progress bar.
+  // 2. Floating glass card (white / soft lavender surface, gentle shadow).
   Widget _buildGlass(BuildContext context, PlayerController player, Track track) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onOpen,
         child: Container(
           decoration: BoxDecoration(
             color: forceDark ? _darkCard : AppColors.surface,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: forceDark ? const Color(0x33FFFFFF) : AppColors.line),
-            boxShadow: [
-              BoxShadow(
-                color: forceDark ? const Color(0x44168BFF) : const Color(0x22000000),
-                blurRadius: 22,
-                spreadRadius: -4,
-                offset: const Offset(0, 8),
-              ),
-              BoxShadow(
-                color: forceDark ? const Color(0x268B5CF6) : const Color(0x11000000),
-                blurRadius: 18,
-                spreadRadius: -6,
-                offset: const Offset(0, 5),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: forceDark ? _darkLine : AppColors.line),
+            boxShadow: forceDark
+                ? const [
+                    BoxShadow(color: Color(0x339278E8), blurRadius: 20, spreadRadius: -5, offset: Offset(0, 8)),
+                    BoxShadow(color: Color(0x1F7A5DD6), blurRadius: 16, spreadRadius: -6, offset: Offset(0, 5)),
+                  ]
+                : const [
+                    BoxShadow(color: Color(0x14171923), blurRadius: 20, spreadRadius: -4, offset: Offset(0, 7)),
+                    BoxShadow(color: Color(0x0D9278E8), blurRadius: 18, spreadRadius: -6, offset: Offset(0, 5)),
+                  ],
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
                 child: Row(
                   children: [
-                    CoverArt(track: track, size: 46, radius: 14, shadow: true),
+                    CoverArt(track: track, size: 46, radius: 14, shadow: !forceDark),
                     const SizedBox(width: 11),
                     Expanded(child: _titleBlock(player, track)),
-                    ..._controls(context, player, iconSize: 24, playSize: 38),
+                    ..._controls(context, player),
                   ],
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                child: _progressTrack(progress: player.progress, height: 3, radius: 2),
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
+                child: _progressTrack(progress: player.progress, height: 2.5, radius: 2),
               ),
             ],
           ),
@@ -255,10 +257,10 @@ class MiniPlayer extends StatelessWidget {
     );
   }
 
-  // 3. Neon immersive card (always dark, cyan accents).
+  // 3. Neon immersive night card (soft moon-purple gradient, restrained glow).
   Widget _buildNeon(BuildContext context, PlayerController player, Track track) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onOpen,
@@ -267,13 +269,13 @@ class MiniPlayer extends StatelessWidget {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF0A1233), Color(0xFF1A1040), Color(0xFF081A30)],
+              colors: [Color(0xFF221C3F), Color(0xFF171628), Color(0xFF131420)],
             ),
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0x6633D6FF)),
+            border: Border.all(color: const Color(0x3D9278E8)),
             boxShadow: const [
-              BoxShadow(color: Color(0x4D168BFF), blurRadius: 24, spreadRadius: -4, offset: Offset(0, 8)),
-              BoxShadow(color: Color(0x338B5CF6), blurRadius: 20, spreadRadius: -6, offset: Offset(0, 6)),
+              BoxShadow(color: Color(0x2E9278E8), blurRadius: 20, spreadRadius: -5, offset: Offset(0, 8)),
+              BoxShadow(color: Color(0x1F7A5DD6), blurRadius: 16, spreadRadius: -6, offset: Offset(0, 6)),
             ],
           ),
           clipBehavior: Clip.antiAlias,
@@ -281,29 +283,29 @@ class MiniPlayer extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(11, 10, 8, 8),
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
                 child: Row(
                   children: [
                     Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: const Color(0x9900D5FF), width: 1.2),
-                        boxShadow: const [BoxShadow(color: Color(0x4D00D5FF), blurRadius: 14)],
+                        border: Border.all(color: const Color(0x669278E8), width: 1.2),
+                        boxShadow: const [BoxShadow(color: Color(0x339278E8), blurRadius: 12)],
                       ),
                       padding: const EdgeInsets.all(1.5),
-                      child: CoverArt(track: track, size: 44, radius: 13),
+                      child: CoverArt(track: track, size: 43, radius: 13),
                     ),
                     const SizedBox(width: 11),
                     Expanded(
                       child: _titleBlock(
                         player,
                         track,
-                        titleColor: const Color(0xFF7FE7FF),
-                        subColor: const Color(0xFF9AA5C4),
+                        titleColor: const Color(0xFFE4DDFF),
+                        subColor: const Color(0xFFA7A9BE),
                         fontSize: 14.5,
                       ),
                     ),
-                    ..._controls(context, player, iconSize: 24, playSize: 38, queueSize: 22, darkNeon: true),
+                    ..._controls(context, player, darkNeon: true),
                   ],
                 ),
               ),
@@ -312,11 +314,11 @@ class MiniPlayer extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(2),
                   child: SizedBox(
-                    height: 3,
+                    height: 2.5,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        const ColoredBox(color: Color(0x24FFFFFF)),
+                        const ColoredBox(color: Color(0x1FFFFFFF)),
                         FractionallySizedBox(
                           alignment: Alignment.centerLeft,
                           widthFactor: player.progress.clamp(0.0, 1.0),
@@ -341,7 +343,7 @@ class MiniPlayer extends StatelessWidget {
   // 4. Minimal compact capsule.
   Widget _buildMinimal(BuildContext context, PlayerController player, Track track) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(18, 5, 18, 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onOpen,
@@ -350,17 +352,17 @@ class MiniPlayer extends StatelessWidget {
             color: forceDark ? _darkCard : AppColors.surface,
             borderRadius: BorderRadius.circular(30),
             border: Border.all(color: forceDark ? _darkLine : AppColors.line),
-            boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 16, spreadRadius: -4, offset: Offset(0, 6))],
+            boxShadow: const [BoxShadow(color: Color(0x12171923), blurRadius: 16, spreadRadius: -4, offset: Offset(0, 6))],
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
+                padding: const EdgeInsets.fromLTRB(7, 6, 4, 6),
                 child: Row(
                   children: [
-                    CoverArt(track: track, size: 38, radius: 19, shadow: true),
+                    CoverArt(track: track, size: 38, radius: 19, shadow: !forceDark),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -383,7 +385,7 @@ class MiniPlayer extends StatelessWidget {
                         ],
                       ),
                     ),
-                    ..._controls(context, player, iconSize: 22, playSize: 34, queueSize: 20),
+                    ..._controls(context, player, iconSize: 21, playSize: 32, queueSize: 19),
                   ],
                 ),
               ),
@@ -599,7 +601,7 @@ class _PlayButton extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: gradient ?? AppColors.brandGradient,
           shape: BoxShape.circle,
-          boxShadow: [BoxShadow(color: glowColor ?? const Color(0x40FF5F5A), blurRadius: 12, offset: const Offset(0, 4))],
+          boxShadow: [BoxShadow(color: glowColor ?? const Color(0x339278E8), blurRadius: 12, offset: const Offset(0, 4))],
         ),
         child: player.isLoading
             ? Padding(
@@ -615,7 +617,6 @@ class _PlayButton extends StatelessWidget {
     );
   }
 }
-
 
 class _TogetherBanner extends StatelessWidget {
   final ListenTogetherController together;

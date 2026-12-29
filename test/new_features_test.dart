@@ -137,6 +137,32 @@ void main() {
       expect(reloaded.recentPlays.first.playedAtMs, greaterThan(0));
       reloaded.dispose();
     });
+
+    test('recent plays are recorded per day: same song once a day, kept across days', () {
+      final a = track('a', '花海');
+      final b = track('b', '晴天');
+      stats.clock = () => DateTime(2026, 12, 27, 9);
+      stats.recordPlay(a);
+      stats.recordPlay(a);
+      expect(stats.recentPlays.length, 1);
+      expect(stats.recentPlays.first.playedAtMs, DateTime(2026, 12, 27, 9).millisecondsSinceEpoch);
+
+      // Next day: same song played again becomes a new per-day entry.
+      stats.clock = () => DateTime(2026, 12, 28, 21);
+      stats.recordPlay(b);
+      stats.recordPlay(a);
+      stats.recordPlay(a);
+      expect(stats.recentPlays.length, 3);
+      expect(stats.recentPlays.map((e) => e.track.id).toList(), ['a', 'b', 'a']);
+      expect(stats.recentPlays.first.playedAtMs, DateTime(2026, 12, 28, 21).millisecondsSinceEpoch);
+      expect(stats.recentPlays.last.playedAtMs, DateTime(2026, 12, 27, 9).millisecondsSinceEpoch);
+
+      final now = DateTime(2026, 12, 28, 22);
+      expect(recentDayLabel(DateTime(2026, 12, 28, 8), now), '今天');
+      expect(recentDayLabel(DateTime(2026, 12, 27, 23), now), '昨天');
+      expect(recentDayLabel(DateTime(2026, 12, 20), now), '12 月 20 日');
+      expect(recentDayLabel(DateTime(2025, 12, 20), now), '2025 年 12 月 20 日');
+    });
   });
 
   group('Offline share link codec', () {

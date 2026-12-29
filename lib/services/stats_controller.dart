@@ -121,6 +121,17 @@ class _DayStat {
   }
 }
 
+/// Day header label used when recent plays are grouped by day.
+String recentDayLabel(DateTime when, DateTime now) {
+  final day = DateTime(when.year, when.month, when.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return '今天';
+  if (diff == 1) return '昨天';
+  if (day.year != today.year) return '${day.year} 年 ${day.month} 月 ${day.day} 日';
+  return '${day.month} 月 ${day.day} 日';
+}
+
 /// Tracks listening time and play counts locally, with day / month / year
 /// summaries. Time is accumulated by a 1-second tick while audio is playing.
 class ListeningStatsController extends ChangeNotifier {
@@ -133,7 +144,7 @@ class ListeningStatsController extends ChangeNotifier {
   Timer? _persistTimer;
   DateTime Function() clock = DateTime.now;
 
-  static const int maxRecent = 50;
+  static const int maxRecent = 100;
 
   bool get isLoaded => _loaded;
   int get totalSecondsAll => _days.values.fold(0, (s, d) => s + d.seconds);
@@ -196,8 +207,12 @@ class ListeningStatsController extends ChangeNotifier {
   }
 
   void _rememberRecent(Track track) {
-    _recent.removeWhere((e) => e.track.id == track.id);
-    _recent.insert(0, RecentPlay(track: _stripHeavy(track), playedAtMs: clock().millisecondsSinceEpoch));
+    final now = clock();
+    final dayKey = _key(now);
+    // Recent plays are recorded per day: playing the same song again today only
+    // refreshes its timestamp, while plays on earlier days stay as history.
+    _recent.removeWhere((e) => e.track.id == track.id && _key(e.playedAt) == dayKey);
+    _recent.insert(0, RecentPlay(track: _stripHeavy(track), playedAtMs: now.millisecondsSinceEpoch));
     if (_recent.length > maxRecent) _recent.removeRange(maxRecent, _recent.length);
   }
 

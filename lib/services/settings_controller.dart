@@ -31,7 +31,7 @@ class SettingsController extends ChangeNotifier {
     return s;
   }
 
-  AppThemeMode _themeMode = AppThemeMode.system;
+  AppThemeMode _themeMode = AppThemeMode.dark;
   String _accentId = 'purple';
   bool _lyricAnimationEnabled = true;
   LyricAnimationStyle _lyricStyle = LyricAnimationStyle.focus;
@@ -57,7 +57,7 @@ class SettingsController extends ChangeNotifier {
   double _widgetControlScale = 1.0;
   bool _queueDuplicateCheck = true;
   QueueDuplicatePolicy _queueDuplicatePolicy = QueueDuplicatePolicy.keepNewest;
-  MiniPlayerStyle _miniPlayerStyle = MiniPlayerStyle.classic;
+  MiniPlayerStyle _miniPlayerStyle = MiniPlayerStyle.glass;
   bool _loaded = false;
 
   AppThemeMode get themeMode => _themeMode;
@@ -130,7 +130,7 @@ class SettingsController extends ChangeNotifier {
     if (loaded != null) {
       _themeMode = AppThemeMode.values.firstWhere(
         (e) => e.name == loaded['themeMode']?.toString(),
-        orElse: () => AppThemeMode.system,
+        orElse: () => AppThemeMode.dark,
       );
       final accent = loaded['accentId']?.toString() ?? 'purple';
       _accentId = kAppAccents.any((a) => a.id == accent) ? accent : 'purple';
@@ -193,7 +193,7 @@ class SettingsController extends ChangeNotifier {
       );
       _miniPlayerStyle = MiniPlayerStyle.values.firstWhere(
         (e) => e.name == loaded['miniPlayerStyle']?.toString(),
-        orElse: () => MiniPlayerStyle.classic,
+        orElse: () => MiniPlayerStyle.glass,
       );
     }
     _loaded = true;

@@ -1,0 +1,65 @@
+# Gitee Go 流水线：推送 master 后自动构建 Lune Release APK
+# 首次使用：Gitee 仓库 →「流水线」(Gitee Go) 开通后，选择本文件创建流水线即可。
+# 说明：Gitee Go 没有内置 Flutter 插件，这里借 build@maven 作为 Linux + JDK17 执行壳，
+#       在同一个 step 内安装 Flutter 3.27.4 与 Android SDK 后执行 flutter build apk --release。
+#       Gitee Go 每个 stage 为独立容器，环境安装与编译必须放在同一 step。
+version: '1.0'
+
+name: build-apk
+displayName: 构建 Lune APK
+
+triggers:
+  push:
+    branches:
+      include:
+        - master
+
+stages:
+  - stage:
+      name: build
+      displayName: 构建 Release APK
+      steps:
+        - step: build@maven
+          name: build_apk
+          displayName: 安装 Flutter 3.27.4 + Android SDK 并构建 APK
+          jdkVersion: 17
+          mavenVersion: 3.6.3
+          commands:
+            - set -e
+            - export PROJECT_DIR=$(pwd)
+            - export ANDROID_SDK_ROOT=$HOME/android-sdk
+            - export ANDROID_HOME=$ANDROID_SDK_ROOT
+            - export FLUTTER_ROOT=$HOME/flutter
+            - export PUB_HOSTED_URL=https://mirrors.tuna.tsinghua.edu.cn/dart-pub
+            - export FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn
+            - export PATH=$FLUTTER_ROOT/bin:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH
+            - echo "===== 1. 安装基础工具 ====="
+            - if command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq unzip wget xz-utils git curl ca-certificates; else yum install -y -q unzip wget xz git curl; fi
+            - echo "===== 2. 安装 Flutter 3.27.4 ====="
+            - if [ ! -d "$FLUTTER_ROOT" ]; then wget -q https://storage.flutter-io.cn/flutter_infra_release/releases/stable/linux/flutter_linux_3.27.4-stable.tar.xz -O /tmp/flutter.tar.xz && tar -xf /tmp/flutter.tar.xz -C $HOME; fi
+            - flutter --version
+            - flutter config --no-analytics || true
+            - echo "===== 3. 安装 Android SDK ====="
+            - if [ ! -d "$ANDROID_SDK_ROOT/cmdline-tools/latest" ]; then mkdir -p $ANDROID_SDK_ROOT/cmdline-tools && wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdtools.zip && unzip -q /tmp/cmdtools.zip -d $ANDROID_SDK_ROOT/cmdline-tools && mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest; fi
+            - yes | sdkmanager --licenses > /dev/null || true
+            - sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" > /dev/null
+            - echo "===== 4. 构建 Release APK ====="
+            - cd $PROJECT_DIR
+            - flutter pub get
+            - flutter build apk --release
+            - cp build/app/outputs/apk/release/app-release.apk ./lune-music-release.apk
+            - ls -lh ./lune-music-release.apk
+          artifacts:
+            - name: BUILD_ARTIFACT
+              path:
+                - ./lune-music-release.apk
+
+  - stage:
+      name: publish
+      displayName: 上传 APK 制品
+      steps:
+        - step: publish@general_artifacts
+          name: upload_apk
+          displayName: 上传制品（在流水线「制品」页下载 lune-music-apk）
+          dependArtifact: BUILD_ARTIFACT
+          artifactName: lune-music-apk

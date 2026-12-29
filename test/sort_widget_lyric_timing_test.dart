@@ -90,8 +90,8 @@ void main() {
       reloaded.dispose();
     });
 
-    test('mini player style defaults to classic, persists and offers four styles', () async {
-      expect(settings.miniPlayerStyle, MiniPlayerStyle.classic);
+    test('mini player style defaults to glass, persists and offers four styles', () async {
+      expect(settings.miniPlayerStyle, MiniPlayerStyle.glass);
       expect(MiniPlayerStyle.values.length, 4);
       expect(MiniPlayerStyle.values.map((e) => e.label).toSet().length, 4);
       expect(MiniPlayerStyle.values.map((e) => e.description), everyElement(isNotEmpty));

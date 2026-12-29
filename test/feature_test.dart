@@ -45,7 +45,8 @@ void main() {
     });
 
     test('theme mode, accent, lyric switch, interruption policy and server persist', () async {
-      expect(settings.themeMode, AppThemeMode.system);
+      // Lune 2.0 defaults to the dark theme for a fresh install.
+      expect(settings.themeMode, AppThemeMode.dark);
       expect(settings.accentId, 'purple');
       expect(settings.lyricAnimationEnabled, isTrue);
       expect(settings.interruptionPolicy, InterruptionPolicy.pauseAndResume);
@@ -72,30 +73,34 @@ void main() {
       reloaded.dispose();
     });
 
-    test('system mode follows platform brightness while explicit modes do not', () {
+    test('system mode follows platform brightness while explicit modes do not', () async {
+      // The Lune 2.0 default is dark; switch to system mode for this test.
+      await settings.setThemeMode(AppThemeMode.system);
       settings.applyTheme(Brightness.dark);
       expect(settings.isDark(Brightness.dark), isTrue);
       expect(settings.isDark(Brightness.light), isFalse);
       expect(AppColors.isDark, isTrue);
-      expect(AppColors.bg, const Color(0xFF0E0E12));
+      expect(AppColors.bg, const Color(0xFF090A10));
 
       settings.applyTheme(Brightness.light);
       expect(AppColors.isDark, isFalse);
-      expect(AppColors.bg, const Color(0xFFF5F5F7));
+      expect(AppColors.bg, const Color(0xFFF6F6FA));
     });
 
     test('switching accent recolours the palette tokens', () async {
+      await settings.setThemeMode(AppThemeMode.light);
       settings.applyTheme(Brightness.light);
       expect(settings.accentId, 'purple');
-      expect(AppColors.accent, const Color(0xFF7B61FF));
-      expect(AppColors.brandGradient.colors.first, const Color(0xFF7B61FF));
-      expect(AppColors.brandGradient.colors.last, const Color(0xFFB18CFF));
+      expect(AppColors.accent, const Color(0xFF9278E8));
+      expect(AppColors.brandGradient.colors.first, const Color(0xFF9278E8));
+      expect(AppColors.brandGradient.colors.last, const Color(0xFFC4B4FF));
 
       await settings.setAccentId('coral');
       settings.applyTheme(Brightness.light);
-      expect(AppColors.accent, const Color(0xFFFF5F5A));
+      expect(AppColors.accent, const Color(0xFFE86560));
 
       await settings.setAccentId('purple');
+      await settings.setThemeMode(AppThemeMode.dark);
       settings.applyTheme(Brightness.dark);
       expect(AppColors.isDark, isTrue);
       expect(AppColors.accent, isNot(const Color(0xFF7B61FF)));

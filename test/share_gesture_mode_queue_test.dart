@@ -76,7 +76,7 @@ void main() {
   });
 
   group('One-tap play mode cycle', () {
-    test('顺序 → 列表循环 → 单曲循环 → 顺序', () {
+    test('顺序 → 列表循环 → 单曲循环 → 随机 → 顺序', () {
       var mode = (RepeatMode.off, false);
       expect(playModeLabel(mode.$1, mode.$2), '顺序播放');
       mode = nextPlayMode(mode.$1, mode.$2);
@@ -85,6 +85,9 @@ void main() {
       mode = nextPlayMode(mode.$1, mode.$2);
       expect(mode, (RepeatMode.one, false));
       expect(playModeLabel(mode.$1, mode.$2), '单曲循环');
+      mode = nextPlayMode(mode.$1, mode.$2);
+      expect(mode, (RepeatMode.off, true));
+      expect(playModeLabel(mode.$1, mode.$2), '随机播放');
       mode = nextPlayMode(mode.$1, mode.$2);
       expect(mode, (RepeatMode.off, false));
     });
@@ -276,6 +279,24 @@ void main() {
       expect(decoded.extra?['songmid'], 'abc');
 
       expect(() => decodeTrackShareLink('lune://track/bm90LWd6aXA'), throwsFormatException);
+    });
+
+    test('looksLikeShareLink recognises share links but not normal search keywords', () {
+      final track = Track(id: 's2', title: '花海', artist: '周杰伦', album: '魔杰座', origin: TrackOrigin.online, url: 'https://example.com/huahai.mp3');
+      final trackLink = encodeTrackShareLink(track);
+      final playlistLink = encodeShareLink(title: '夜曲', tracks: [track]);
+
+      expect(looksLikeShareLink(trackLink), isTrue);
+      expect(looksLikeShareLink('好友分享了：$trackLink 快来听'), isTrue);
+      expect(looksLikeShareLink(playlistLink), isTrue);
+      expect(looksLikeShareLink('我在 LuneMusic 分享了歌单《夜曲》：http://192.168.1.8:8080/s/AbC12345'), isTrue);
+      expect(looksLikeShareLink('  https://music.example.com/share/XyZ98765?from=wechat  '), isTrue);
+
+      expect(looksLikeShareLink(''), isFalse);
+      expect(looksLikeShareLink('花海'), isFalse);
+      expect(looksLikeShareLink('netEase'), isFalse);
+      expect(looksLikeShareLink('https://example.com/album/123'), isFalse);
+      expect(looksLikeShareLink('http://192.168.1.8:8080/s/'), isFalse);
     });
   });
 }

@@ -23,11 +23,11 @@ import '../widgets/track_actions.dart';
 import '../widgets/track_share.dart';
 
 const List<List<Color>> _backdropPalettes = [
-  [Color(0xFFFF7A6B), Color(0xFF8B6BE8), Color(0xFFFFD2A8)],
-  [Color(0xFF4FB3A5), Color(0xFF2B6777), Color(0xFFE6DDBE)],
-  [Color(0xFF5271C4), Color(0xFF8E7CC3), Color(0xFFB8C6FF)],
-  [Color(0xFFFFB25C), Color(0xFFE8604C), Color(0xFFFFE4B8)],
-  [Color(0xFF7A6BE8), Color(0xFFEE7AA8), Color(0xFFC9D6FF)],
+  [Color(0xFF9B83F5), Color(0xFF7858D8), Color(0xFF3A2F5E)],
+  [Color(0xFFA9C9F5), Color(0xFF78DDF3), Color(0xFF2E3E52)],
+  [Color(0xFF8FA8E8), Color(0xFF9B83F5), Color(0xFF232A45)],
+  [Color(0xFFC9B8FF), Color(0xFFA9C9F5), Color(0xFF2A2440)],
+  [Color(0xFF78DDF3), Color(0xFF9B83F5), Color(0xFF1C2B3A)],
 ];
 
 Future<void> openNowPlaying(BuildContext context) {

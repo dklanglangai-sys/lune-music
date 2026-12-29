@@ -281,7 +281,7 @@ class SectionHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: AppText.h2),
+                Text(title, style: AppText.h2.copyWith(fontSize: 19, letterSpacing: -0.2)),
                 if (subtitle != null) ...[
                   const SizedBox(height: 3),
                   Text(subtitle!, style: AppText.caption),
@@ -340,10 +340,10 @@ class PageHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: AppText.h1),
+              Text(title, style: AppText.h1.copyWith(fontSize: 26, letterSpacing: -0.5)),
               if (subtitle != null) ...[
                 const SizedBox(height: 5),
-                Text(subtitle!, style: AppText.bodyMuted),
+                Text(subtitle!, style: AppText.bodyMuted.copyWith(fontSize: 13.5)),
               ],
             ],
           ),
@@ -483,18 +483,18 @@ class SegmentedControl<T> extends StatelessWidget {
               curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
-                color: active ? (AppColors.isDark ? AppColors.fillStrong : Colors.white) : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: active
-                    ? const [BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 2))]
-                    : null,
+                gradient: active ? AppColors.brandGradient : null,
+                color: active ? null : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: active ? null : Border.all(color: Colors.transparent),
+                boxShadow: active ? AppShadows.soft : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (item.icon != null) ...[
-                    Icon(item.icon, size: 15, color: active ? AppColors.ink : AppColors.sub),
+                    Icon(item.icon, size: 15, color: active ? Colors.white : AppColors.sub),
                     const SizedBox(width: 5),
                   ],
                   Text(
@@ -502,7 +502,7 @@ class SegmentedControl<T> extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                      color: active ? AppColors.ink : AppColors.sub,
+                      color: active ? Colors.white : AppColors.sub,
                     ),
                   ),
                 ],

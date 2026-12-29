@@ -138,3 +138,23 @@ Track? decodeTrackShareLink(String input) {
 
 /// Returns true when [input] contains a single-track share link.
 bool containsTrackShareLink(String input) => _trackSharePattern.hasMatch(input);
+
+/// Returns true when [input] is, or carries, a Lune share link: a single-track
+/// link, an offline playlist link (`lune://share/...`), or a server share URL
+/// whose path contains `/s/CODE` (or `/share/CODE`).
+///
+/// Used to route pasted share text to the import sheet instead of treating it
+/// as a search keyword. Bare share codes are intentionally NOT matched here,
+/// because normal words such as "netEase" would otherwise look like codes.
+bool looksLikeShareLink(String input) {
+  final text = input.trim();
+  if (text.isEmpty) return false;
+  if (containsTrackShareLink(text) || text.startsWith(kTrackSharePrefix)) return true;
+  if (text.contains(kOfflineSharePrefix)) return true;
+  final url = RegExp(r'https?://[^\s]+').firstMatch(text)?.group(0);
+  if (url == null) return false;
+  final uri = Uri.tryParse(url);
+  final segs = uri?.pathSegments ?? const <String>[];
+  if (!segs.any((s) => s == 's' || s == 'share' || s == 'shares')) return false;
+  return parseShareLink(text) != null;
+}
