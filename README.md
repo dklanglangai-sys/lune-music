@@ -131,7 +131,7 @@ flutter test        # 107 项单元与组件测试
 | --- | --- |
 | 环境 | `ubuntu-latest` + Temurin JDK 17 + `subosito/flutter-action` 安装 Flutter 3.27.4（stable，带缓存） |
 | Android SDK | 接受许可并确保 `platforms;android-35`、`build-tools;34.0.0 / 35.0.0` 已安装（GitHub 运行器自带 Android SDK） |
-| 校验 | `flutter pub get` → `flutter analyze` → `flutter test`（任一失败则不出包，保证产物可用） |
+| 校验 | `flutter pub get` → `flutter analyze --no-fatal-infos`（error / warning 才失败）→ `flutter test`（任一失败则不出包，保证产物可用） |
 | 构建 | `flutter build apk --release` → 复制为 `dist/lune-music-release.apk` |
 | 产物 | `actions/upload-artifact@v4` 上传 `lune-music-apk`；标签构建时由 `softprops/action-gh-release@v2` 附加到 Release |
 

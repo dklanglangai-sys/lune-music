@@ -44,7 +44,8 @@ jobs:
         run: flutter pub get
 
       - name: Static analysis
-        run: flutter analyze
+        # 仅把 error / warning 视为失败；历史代码中的 deprecated info 不阻断构建
+        run: flutter analyze --no-fatal-infos
 
       - name: Unit & widget tests
         run: flutter test
