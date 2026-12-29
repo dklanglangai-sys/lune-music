@@ -1,0 +1,465 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/app_settings.dart';
+import '../theme/app_theme.dart';
+import 'database_service.dart';
+import 'library_controller.dart';
+import 'storage_service.dart';
+
+/// Persists user preferences for appearance, playback, lyric animation,
+/// equalizer, download folder and failure handling. Kept separate from
+/// data-source settings.
+class SettingsController extends ChangeNotifier {
+  SettingsController(this.storage, {DatabaseService? database}) : _database = database;
+  final StorageService storage;
+  DatabaseService? _database;
+
+  DatabaseService? get database => _database;
+
+  Future<DatabaseService> _requireDb() async {
+    var s = _database;
+    if (s == null) {
+      s = DatabaseService(storage);
+      await s.init();
+      _database = s;
+    } else if (!s.isOpen) {
+      await s.init();
+    }
+    return s;
+  }
+
+  AppThemeMode _themeMode = AppThemeMode.system;
+  String _accentId = 'purple';
+  bool _lyricAnimationEnabled = true;
+  LyricAnimationStyle _lyricStyle = LyricAnimationStyle.focus;
+  bool _eqEnabled = false;
+  String _eqPreset = 'flat';
+  List<double> _eqGains = List<double>.filled(kEqBandFrequencies.length, 0);
+  String? _downloadDir;
+  FailurePolicy _failurePolicy = FailurePolicy.autoSkip;
+  InterruptionPolicy _interruptionPolicy = InterruptionPolicy.pauseAndResume;
+  String _serverUrl = '';
+  bool _immersivePlayback = false;
+  bool _emotionVisualizerEnabled = false;
+  bool _mediaNotificationEnabled = true;
+  int _cacheSizeBytes = 1024 * 1024 * 1024; // 1 GB default
+  bool _autoPlayOnLaunch = false;
+  LocalSongSort _localSongSort = LocalSongSort.addedAt;
+  AlbumSort _albumSort = AlbumSort.title;
+  ArtistSort _artistSort = ArtistSort.name;
+  WidgetStyle _widgetStyle = WidgetStyle.classic;
+  WidgetSizePreset _widgetSize = WidgetSizePreset.medium;
+  int _widgetWidthCells = 4;
+  int _widgetHeightCells = 2;
+  double _widgetControlScale = 1.0;
+  bool _queueDuplicateCheck = true;
+  QueueDuplicatePolicy _queueDuplicatePolicy = QueueDuplicatePolicy.keepNewest;
+  MiniPlayerStyle _miniPlayerStyle = MiniPlayerStyle.classic;
+  bool _loaded = false;
+
+  AppThemeMode get themeMode => _themeMode;
+  String get accentId => _accentId;
+  bool get lyricAnimationEnabled => _lyricAnimationEnabled;
+  LyricAnimationStyle get lyricStyle => _lyricStyle;
+  bool get eqEnabled => _eqEnabled;
+  String get eqPreset => _eqPreset;
+  List<double> get eqGains => List.unmodifiable(_eqGains);
+  List<double> get eqCurve => eqCurveForPreset(_eqPreset, _eqGains);
+  String get eqPresetLabel => eqPresetName(_eqPreset);
+  String? get downloadDir => _downloadDir;
+  FailurePolicy get failurePolicy => _failurePolicy;
+  InterruptionPolicy get interruptionPolicy => _interruptionPolicy;
+  String get serverUrl => _serverUrl;
+  bool get hasServer => _serverUrl.trim().isNotEmpty;
+  bool get immersivePlayback => _immersivePlayback;
+  bool get emotionVisualizerEnabled => _emotionVisualizerEnabled;
+  bool get mediaNotificationEnabled => _mediaNotificationEnabled;
+  int get cacheSizeBytes => _cacheSizeBytes;
+  bool get autoPlayOnLaunch => _autoPlayOnLaunch;
+  LocalSongSort get localSongSort => _localSongSort;
+  AlbumSort get albumSort => _albumSort;
+  ArtistSort get artistSort => _artistSort;
+  WidgetStyle get widgetStyle => _widgetStyle;
+  WidgetSizePreset get widgetSize => _widgetSize;
+  int get widgetWidthCells => _widgetWidthCells;
+  int get widgetHeightCells => _widgetHeightCells;
+  double get widgetControlScale => _widgetControlScale;
+  bool get queueDuplicateCheck => _queueDuplicateCheck;
+  QueueDuplicatePolicy get queueDuplicatePolicy => _queueDuplicatePolicy;
+  MiniPlayerStyle get miniPlayerStyle => _miniPlayerStyle;
+  bool get isLoaded => _loaded;
+
+  /// Resolved widget dimensions in launcher cells.
+  (int, int) get widgetCells => _widgetSize.cells ?? (_widgetWidthCells, _widgetHeightCells);
+
+  /// Whether the dark palette should be used for the given platform brightness.
+  bool isDark(Brightness platformBrightness) {
+    switch (_themeMode) {
+      case AppThemeMode.system:
+        return platformBrightness == Brightness.dark;
+      case AppThemeMode.light:
+        return false;
+      case AppThemeMode.dark:
+        return true;
+    }
+  }
+
+  /// Pushes the current appearance into the global palette.
+  void applyTheme(Brightness platformBrightness) {
+    AppColors.apply(dark: isDark(platformBrightness), accentId: _accentId);
+  }
+
+  Future<void> init() async {
+    final db = await _requireDb();
+    var raw = await db.readKv('settings');
+    Map<String, dynamic>? data;
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    // One-time migration from the legacy settings.json.
+    if (data == null) {
+      data = await storage.readMap('settings.json');
+    }
+    final loaded = data;
+    if (loaded != null) {
+      _themeMode = AppThemeMode.values.firstWhere(
+        (e) => e.name == loaded['themeMode']?.toString(),
+        orElse: () => AppThemeMode.system,
+      );
+      final accent = loaded['accentId']?.toString() ?? 'purple';
+      _accentId = kAppAccents.any((a) => a.id == accent) ? accent : 'purple';
+      _lyricAnimationEnabled = loaded['lyricAnimationEnabled'] != false;
+      final style = loaded['lyricStyle']?.toString();
+      _lyricStyle = LyricAnimationStyle.values.firstWhere((e) => e.name == style, orElse: () => LyricAnimationStyle.focus);
+      _eqEnabled = loaded['eqEnabled'] == true;
+      _eqPreset = loaded['eqPreset']?.toString() ?? 'flat';
+      final rawGains = loaded['eqGains'];
+      if (rawGains is List && rawGains.length == kEqBandFrequencies.length) {
+        _eqGains = rawGains.map((e) => (e as num).toDouble()).toList();
+      } else {
+        _eqGains = List<double>.filled(kEqBandFrequencies.length, 0);
+      }
+      if (_eqPreset != 'custom') {
+        _eqGains = eqCurveForPreset(_eqPreset, _eqGains);
+      }
+      final dir = loaded['downloadDir']?.toString();
+      _downloadDir = (dir == null || dir.isEmpty) ? null : dir;
+      final policy = loaded['failurePolicy']?.toString();
+      _failurePolicy = FailurePolicy.values.firstWhere((e) => e.name == policy, orElse: () => FailurePolicy.autoSkip);
+      final interruption = loaded['interruptionPolicy']?.toString();
+      _interruptionPolicy = InterruptionPolicy.values.firstWhere(
+        (e) => e.name == interruption,
+        orElse: () => InterruptionPolicy.pauseAndResume,
+      );
+      _serverUrl = (loaded['serverUrl']?.toString() ?? '').trim();
+      _immersivePlayback = loaded['immersivePlayback'] == true;
+      _emotionVisualizerEnabled = loaded['emotionVisualizerEnabled'] == true;
+      _mediaNotificationEnabled = loaded['mediaNotificationEnabled'] != false;
+      _cacheSizeBytes = (loaded['cacheSizeBytes'] as num?)?.toInt() ?? (1024 * 1024 * 1024);
+      _autoPlayOnLaunch = loaded['autoPlayOnLaunch'] == true;
+      _localSongSort = LocalSongSort.values.firstWhere(
+        (e) => e.name == loaded['localSongSort']?.toString(),
+        orElse: () => LocalSongSort.addedAt,
+      );
+      _albumSort = AlbumSort.values.firstWhere(
+        (e) => e.name == loaded['albumSort']?.toString(),
+        orElse: () => AlbumSort.title,
+      );
+      _artistSort = ArtistSort.values.firstWhere(
+        (e) => e.name == loaded['artistSort']?.toString(),
+        orElse: () => ArtistSort.name,
+      );
+      _widgetStyle = WidgetStyle.values.firstWhere(
+        (e) => e.name == loaded['widgetStyle']?.toString(),
+        orElse: () => WidgetStyle.classic,
+      );
+      _widgetSize = WidgetSizePreset.values.firstWhere(
+        (e) => e.name == loaded['widgetSize']?.toString(),
+        orElse: () => WidgetSizePreset.medium,
+      );
+      _widgetWidthCells = ((loaded['widgetWidthCells'] as num?)?.toInt() ?? 4).clamp(2, 5);
+      _widgetHeightCells = ((loaded['widgetHeightCells'] as num?)?.toInt() ?? 2).clamp(2, 4);
+      _widgetControlScale = ((loaded['widgetControlScale'] as num?)?.toDouble() ?? 1.0).clamp(0.8, 1.35);
+      _queueDuplicateCheck = loaded['queueDuplicateCheck'] != false;
+      _queueDuplicatePolicy = QueueDuplicatePolicy.values.firstWhere(
+        (e) => e.name == loaded['queueDuplicatePolicy']?.toString(),
+        orElse: () => QueueDuplicatePolicy.keepNewest,
+      );
+      _miniPlayerStyle = MiniPlayerStyle.values.firstWhere(
+        (e) => e.name == loaded['miniPlayerStyle']?.toString(),
+        orElse: () => MiniPlayerStyle.classic,
+      );
+    }
+    _loaded = true;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> _persist() async {
+    final db = await _requireDb();
+    await db.writeKv('settings', jsonEncode({
+      'version': 5,
+      'themeMode': _themeMode.name,
+      'accentId': _accentId,
+      'lyricAnimationEnabled': _lyricAnimationEnabled,
+      'lyricStyle': _lyricStyle.name,
+      'eqEnabled': _eqEnabled,
+      'eqPreset': _eqPreset,
+      'eqGains': _eqGains,
+      'downloadDir': _downloadDir ?? '',
+      'failurePolicy': _failurePolicy.name,
+      'interruptionPolicy': _interruptionPolicy.name,
+      'serverUrl': _serverUrl,
+      'immersivePlayback': _immersivePlayback,
+      'emotionVisualizerEnabled': _emotionVisualizerEnabled,
+      'mediaNotificationEnabled': _mediaNotificationEnabled,
+      'cacheSizeBytes': _cacheSizeBytes,
+      'autoPlayOnLaunch': _autoPlayOnLaunch,
+      'localSongSort': _localSongSort.name,
+      'albumSort': _albumSort.name,
+      'artistSort': _artistSort.name,
+      'widgetStyle': _widgetStyle.name,
+      'widgetSize': _widgetSize.name,
+      'widgetWidthCells': _widgetWidthCells,
+      'widgetHeightCells': _widgetHeightCells,
+      'widgetControlScale': _widgetControlScale,
+      'queueDuplicateCheck': _queueDuplicateCheck,
+      'queueDuplicatePolicy': _queueDuplicatePolicy.name,
+      'miniPlayerStyle': _miniPlayerStyle.name,
+    }));
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAccentId(String id) async {
+    if (!kAppAccents.any((a) => a.id == id) || _accentId == id) return;
+    _accentId = id;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLyricAnimationEnabled(bool enabled) async {
+    if (_lyricAnimationEnabled == enabled) return;
+    _lyricAnimationEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLyricStyle(LyricAnimationStyle style) async {
+    if (_lyricStyle == style) return;
+    _lyricStyle = style;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setEqEnabled(bool enabled) async {
+    _eqEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setEqPreset(String id) async {
+    _eqPreset = id;
+    if (id != 'custom') {
+      _eqGains = eqCurveForPreset(id, const []);
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Updates a canonical band; switches the preset to "custom".
+  Future<void> setEqBandGain(int bandIndex, double gain) async {
+    if (bandIndex < 0 || bandIndex >= kEqBandFrequencies.length) return;
+    final next = List<double>.from(eqCurve);
+    next[bandIndex] = gain.clamp(-12.0, 12.0);
+    _eqGains = next;
+    _eqPreset = 'custom';
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> resetEq() async {
+    _eqEnabled = false;
+    _eqPreset = 'flat';
+    _eqGains = List<double>.filled(kEqBandFrequencies.length, 0);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDownloadDir(String? dir) async {
+    _downloadDir = (dir == null || dir.trim().isEmpty) ? null : dir.trim();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setFailurePolicy(FailurePolicy policy) async {
+    if (_failurePolicy == policy) return;
+    _failurePolicy = policy;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setInterruptionPolicy(InterruptionPolicy policy) async {
+    if (_interruptionPolicy == policy) return;
+    _interruptionPolicy = policy;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setServerUrl(String url) async {
+    var cleaned = url.trim();
+    while (cleaned.endsWith('/')) {
+      cleaned = cleaned.substring(0, cleaned.length - 1);
+    }
+    if (cleaned == _serverUrl) return;
+    _serverUrl = cleaned;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setImmersivePlayback(bool enabled) async {
+    if (_immersivePlayback == enabled) return;
+    _immersivePlayback = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setEmotionVisualizerEnabled(bool enabled) async {
+    if (_emotionVisualizerEnabled == enabled) return;
+    _emotionVisualizerEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setMediaNotificationEnabled(bool enabled) async {
+    if (_mediaNotificationEnabled == enabled) return;
+    _mediaNotificationEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setCacheSizeBytes(int bytes) async {
+    final clamped = bytes.clamp(0, 16 * 1024 * 1024 * 1024);
+    if (_cacheSizeBytes == clamped) return;
+    _cacheSizeBytes = clamped;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAutoPlayOnLaunch(bool enabled) async {
+    if (_autoPlayOnLaunch == enabled) return;
+    _autoPlayOnLaunch = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLocalSongSort(LocalSongSort sort) async {
+    if (_localSongSort == sort) return;
+    _localSongSort = sort;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAlbumSort(AlbumSort sort) async {
+    if (_albumSort == sort) return;
+    _albumSort = sort;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setArtistSort(ArtistSort sort) async {
+    if (_artistSort == sort) return;
+    _artistSort = sort;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setWidgetStyle(WidgetStyle style) async {
+    if (_widgetStyle == style) return;
+    _widgetStyle = style;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setWidgetSize(WidgetSizePreset size) async {
+    if (_widgetSize == size) return;
+    _widgetSize = size;
+    final cells = size.cells;
+    if (cells != null) {
+      _widgetWidthCells = cells.$1;
+      _widgetHeightCells = cells.$2;
+    }
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setWidgetCustomCells(int width, int height) async {
+    final w = width.clamp(2, 5);
+    final h = height.clamp(2, 4);
+    _widgetSize = WidgetSizePreset.custom;
+    _widgetWidthCells = w;
+    _widgetHeightCells = h;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setWidgetControlScale(double scale) async {
+    final clamped = scale.clamp(0.8, 1.35);
+    if ((_widgetControlScale - clamped).abs() < 0.001) return;
+    _widgetControlScale = clamped;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setQueueDuplicateCheck(bool enabled) async {
+    if (_queueDuplicateCheck == enabled) return;
+    _queueDuplicateCheck = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setQueueDuplicatePolicy(QueueDuplicatePolicy policy) async {
+    if (_queueDuplicatePolicy == policy) return;
+    _queueDuplicatePolicy = policy;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setMiniPlayerStyle(MiniPlayerStyle style) async {
+    if (_miniPlayerStyle == style) return;
+    _miniPlayerStyle = style;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Closes the underlying database (called on app shutdown / in tests).
+  ///
+  /// Kept synchronous to honour `ChangeNotifier.dispose()`'s `void` contract;
+  /// the database close itself is fire-and-forget.
+  @override
+  void dispose() {
+    unawaited(closeDatabase());
+    super.dispose();
+  }
+
+  /// Closes the underlying database and awaits the close. Callers (notably
+  /// tests) that need the file handle released before deleting a temp dir
+  /// should `await` this instead of relying on [dispose]'s fire-and-forget.
+  Future<void> closeDatabase() async {
+    final s = _database;
+    _database = null;
+    await s?.close();
+  }
+
+}

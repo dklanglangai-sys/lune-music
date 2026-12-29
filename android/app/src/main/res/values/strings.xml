@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">经典信息：封面、歌名与播放控制</string>
+    <string name="widget_description_cover">大封面：大幅专辑封面叠放歌名与控制</string>
+    <string name="widget_description_minimal">极简控制：只保留歌名与三枚控制键</string>
+</resources>

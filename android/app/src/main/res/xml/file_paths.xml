@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Broader roots make FileProvider.getUriForFile tolerant across OEM cache layouts. -->
+    <cache-path name="lune_cache" path="." />
+    <files-path name="lune_files" path="." />
+    <external-cache-path name="lune_external_cache" path="." />
+</paths>
