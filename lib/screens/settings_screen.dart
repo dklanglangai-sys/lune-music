@@ -17,6 +17,7 @@ import '../widgets/lune_logo.dart';
 import '../widgets/scan_folders.dart';
 import '../widgets/server_config.dart';
 import 'widget_settings_screen.dart';
+import 'appearance_screen.dart';
 import 'blacklist_screen.dart';
 import 'download_history_screen.dart';
 import 'downloads_screen.dart';
@@ -66,9 +67,15 @@ class SettingsScreen extends StatelessWidget {
                 // -------------------------------------------------- Appearance
                 _groupTitle('外观'),
                 _group([
-                  _ThemeModeRow(settings: settings),
-                  _divider(),
-                  _AccentRow(settings: settings),
+                  _ActionRow(
+                    icon: Icons.palette_outlined,
+                    color: AppColors.purple,
+                    title: '主题与外观',
+                    subtitle: '${settings.themeMode.label} · ${accentById(settings.accentId).label} · 点击进入二级页面设置主题模式与主题色',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const AppearanceScreen()),
+                    ),
+                  ),
                   _divider(),
                   _ActionRow(
                     icon: Icons.play_circle_outline_rounded,
@@ -105,29 +112,11 @@ class SettingsScreen extends StatelessWidget {
                     },
                   ),
                   _divider(),
-                  _SwitchRow(
-                    icon: Icons.library_music_rounded,
-                    color: AppColors.purple,
-                    title: '允许与其他音乐同时播放',
-                    subtitle: settings.allowPlayWithOtherMusic
-                        ? '已开启 · 不抢占音频焦点，可与其它音乐 App 同时出声'
-                        : '已关闭 · 独占音频焦点，其它应用开始发声时按下方策略处理',
-                    value: settings.allowPlayWithOtherMusic,
-                    onChanged: (v) async {
-                      await settings.setAllowPlayWithOtherMusic(v);
-                      if (context.mounted) {
-                        showLuneSnack(context, v ? '已开启：允许与其他音乐同时播放' : '已关闭：将独占音频焦点', success: true);
-                      }
-                    },
-                  ),
-                  _divider(),
                   _ActionRow(
                     icon: Icons.compare_arrows_rounded,
                     color: AppColors.blue,
                     title: '与其他音乐同时播放时',
-                    subtitle: settings.allowPlayWithOtherMusic
-                        ? '当前已允许同时播放，下方冲突策略暂不生效'
-                        : '${settings.interruptionPolicy.label} · ${settings.interruptionPolicy.description}',
+                    subtitle: '${settings.interruptionPolicy.label} · ${settings.interruptionPolicy.description}',
                     onTap: () => _pickInterruptionPolicy(context, settings),
                   ),
                   _divider(),
@@ -405,7 +394,7 @@ class SettingsScreen extends StatelessWidget {
                 // ------------------------------------------------- About
                 _groupTitle('关于'),
                 _group([
-                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.1.0'),
+                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.2.0'),
                   _divider(),
                   _InfoRow(icon: Icons.memory_rounded, color: AppColors.blue, title: '脚本引擎', trailing: 'QuickJS · 本地沙箱'),
                   _divider(),
@@ -547,129 +536,6 @@ class _ThemeQuickToggle extends StatelessWidget {
         await settings.setThemeMode(next);
         if (context.mounted) showLuneSnack(context, '已切换为${next.label}外观');
       },
-    );
-  }
-}
-
-class _ThemeModeRow extends StatelessWidget {
-  final SettingsController settings;
-  const _ThemeModeRow({required this.settings});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _iconBox(Icons.brightness_6_rounded, AppColors.blue),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('主题模式', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 2),
-                    Text('跟随系统，或固定为浅色 / 深色外观', style: AppText.caption.copyWith(height: 1.4)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SegmentedControl<AppThemeMode>(
-            expand: true,
-            selected: settings.themeMode,
-            onChanged: (v) => settings.setThemeMode(v),
-            items: AppThemeMode.values
-                .map((m) => (
-                      value: m,
-                      label: m.label,
-                      icon: switch (m) {
-                        AppThemeMode.system => Icons.brightness_auto_rounded,
-                        AppThemeMode.light => Icons.light_mode_rounded,
-                        AppThemeMode.dark => Icons.dark_mode_rounded,
-                      },
-                    ))
-                .toList(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccentRow extends StatelessWidget {
-  final SettingsController settings;
-  const _AccentRow({required this.settings});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _iconBox(Icons.palette_outlined, AppColors.accent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('主题色', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 2),
-                    Text('当前「${accentById(settings.accentId).label}」，影响按钮、选中态与歌词高亮', style: AppText.caption.copyWith(height: 1.4)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: kAppAccents.map((a) {
-              final active = settings.accentId == a.id;
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () async {
-                  await settings.setAccentId(a.id);
-                  if (context.mounted) showLuneSnack(context, '主题色已切换为「${a.label}」', success: true);
-                },
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 42,
-                      height: 42,
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: active ? a.deep : Colors.transparent, width: 2),
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [a.base, a.warm]),
-                          boxShadow: [BoxShadow(color: a.base.withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 3))],
-                        ),
-                        child: active ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(a.label, style: TextStyle(fontSize: 11, fontWeight: active ? FontWeight.w700 : FontWeight.w500, color: active ? AppColors.ink : AppColors.sub)),
-                  ],
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
     );
   }
 }

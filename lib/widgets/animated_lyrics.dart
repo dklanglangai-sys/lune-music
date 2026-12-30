@@ -46,6 +46,24 @@ double lyricLineProgress(
   return ((position - start).inMilliseconds / span).clamp(0.0, 1.0);
 }
 
+/// Scroll offset that centers lyric line [index] inside the list.
+///
+/// The list is padded by `max(18, (viewport - lineExtent) / 2)` on both ends
+/// and every line has height [lineExtent]; the top of line [index] therefore
+/// sits at `verticalPad + index * lineExtent` in scroll coordinates. Centering
+/// that line inside the viewport requires the padding to be part of the target
+/// offset — omitting it pushes the active line to the bottom of the viewport.
+double lyricCenterScrollOffset({
+  required int index,
+  required double viewport,
+  required double maxScrollExtent,
+  double lineExtent = 78,
+}) {
+  final verticalPad = math.max(18.0, (viewport - lineExtent) / 2);
+  final raw = verticalPad + index * lineExtent + lineExtent / 2 - viewport / 2;
+  return raw.clamp(0.0, maxScrollExtent).toDouble();
+}
+
 /// Full lyric view used by the now-playing page (and the swipe-left lyric
 /// sheet on compact layouts). Supports switchable, position-synced animation
 /// styles and user-controlled scrolling / lyric selection.
@@ -75,6 +93,7 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
   bool _selectionActive = false;
   int? _selectedIndex;
   int _scrollRequestId = 0;
+  bool _hasPositioned = false;
 
   @override
   void initState() {
@@ -103,6 +122,7 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
     _resumeTimer = null;
     _selectionActive = false;
     _selectedIndex = null;
+    _hasPositioned = false;
     _scrollRequestId++;
   }
 
@@ -138,14 +158,27 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
   }
 
   void _scrollToActive(int index) {
-    if (index < 0 || !_scroll.hasClients) return;
+    if (index < 0) return;
     final requestId = ++_scrollRequestId;
+    final immediate = !_hasPositioned;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || requestId != _scrollRequestId || !_scroll.hasClients) return;
       final viewport = _scroll.position.viewportDimension;
-      // Center the active line instead of pinning it to y=0.
-      final target = (index * _lineExtent + _lineExtent / 2 - viewport / 2)
-          .clamp(0.0, _scroll.position.maxScrollExtent);
+      // Center the active line in the viewport (including the list's top
+      // padding), so the current lyric always stays in the middle.
+      final target = lyricCenterScrollOffset(
+        index: index,
+        viewport: viewport,
+        maxScrollExtent: _scroll.position.maxScrollExtent,
+        lineExtent: _lineExtent,
+      );
+      if (immediate) {
+        // First position (e.g. when the lyric page is opened mid-song): jump
+        // straight to the active line so it is centered immediately.
+        _hasPositioned = true;
+        _scroll.jumpTo(target);
+        return;
+      }
       if ((_scroll.offset - target).abs() < 6) return;
       _scroll.animateTo(target, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
     });
