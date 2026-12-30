@@ -89,7 +89,7 @@ flutter build apk --release --split-per-abi
 ```
 
 - 构建产物统一放在 `build/app/outputs/apk/release/app-release.apk`，需要分发时复制到 `dist/`（如 `dist/lune-music-<版本>-universal.apk`）。
-- 当前 Release 包使用项目默认的 debug 签名（`android/app/build.gradle` 中 `signingConfig = signingConfigs.debug`），可直接安装体验；正式发布请替换为自己的 release keystore。
+- 当前 Release 包使用仓库内固定的签名文件 `android/app/lune-release.keystore`（由本地默认 debug keystore 复制而来，`android/app/build.gradle` 中 `signingConfigs.release` 指向它），本地与 GitHub Actions 打出的包证书一致（SHA-256 `B1:85:70:84:…:97:32`），可互相覆盖安装；正式发布请替换为自己的 release keystore。
 - **版本号规则**：`pubspec.yaml` 的 `version: 5.0.0+1000000001` 中，`5.0.0` 是显示版本名，`1000000001` 是 Android `versionCode`。升级安装时系统只比较 `versionCode`，它必须比已安装版本更大，否则会提示「已安装更高版本」而无法覆盖安装。
 
 ### 测试与静态分析
@@ -139,7 +139,7 @@ flutter test        # 116 项单元与组件测试
 
 - 仓库需要启用 Actions（公开仓库免费；私有仓库消耗账户的 Actions 分钟数）。若在 Fork 的仓库里运行，请在自己的仓库页面开启 Actions。
 - 首次运行需要下载 Flutter SDK 与 Gradle 依赖，约 5–10 分钟；之后有缓存会快很多。
-- 工作流使用的是项目默认 debug 签名，产物可直接安装；正式发布请把 keystore 放到 GitHub Secrets（如 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`），在工作流中解码生成 `key.properties` 并配置 `android/app/build.gradle` 的 `signingConfigs.release`。
+- 工作流与本地共用仓库内固定的签名 `android/app/lune-release.keystore`（证书指纹会在构建日志的 `Verify APK signing certificate` 步骤打印，应为 `b1857084…78fd9732`），因此 CI 产物与本地 5.0.0 及之后的包签名一致，可以直接覆盖安装；若更换为正式签名，请把 keystore 放到 GitHub Secrets（如 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`），在工作流中解码生成 `key.properties` 并配置 `android/app/build.gradle` 的 `signingConfigs.release`，注意更换签名后旧版本需卸载一次才能安装。
 - 构建出的版本号取自 `pubspec.yaml` 的 `version:`，发版前记得同时提高 `versionName` 与 `versionCode`（如 `5.1.0+1000000002`）。
 
 ---
