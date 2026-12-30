@@ -262,7 +262,11 @@ InterruptionAction interruptionActionFor({
   required bool begin,
   required bool wasPlaying,
   required bool pausedBySystem,
+  bool allowOtherMusic = false,
 }) {
+  // 「允许与其他音乐同时播放」开启时完全不响应外部打断：自己的音乐继续播放，
+  // 不暂停也不压低音量（其它应用是否发声由系统混音决定）。
+  if (allowOtherMusic) return InterruptionAction.none;
   if (!wasPlaying && !pausedBySystem) return InterruptionAction.none;
   if (begin) {
     switch (policy) {

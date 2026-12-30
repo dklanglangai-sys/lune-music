@@ -74,13 +74,65 @@ class _SourcesScreenState extends State<SourcesScreen> {
             if (controller.isImporting) ...[
               const SizedBox(height: 14),
               Container(
-                padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-                decoration: BoxDecoration(color: AppColors.purpleSoft, borderRadius: BorderRadius.circular(14)),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                decoration: BoxDecoration(
+                  color: AppColors.purpleSoft,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.purple.withOpacity(0.22)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.purple)),
-                    const SizedBox(width: 10),
-                    Text(controller.importingLabel.isEmpty ? '正在处理…' : controller.importingLabel, style: AppText.caption.copyWith(color: AppColors.purple, fontWeight: FontWeight.w700)),
+                    Row(
+                      children: [
+                        SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.purple)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            controller.importingLabel.isEmpty ? '正在处理…' : controller.importingLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.caption.copyWith(color: AppColors.purple, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        if (controller.importTotal > 0)
+                          Text(
+                            '${(controller.importProgress * 100).round()}%',
+                            style: AppText.caption.copyWith(color: AppColors.purple, fontWeight: FontWeight.w800, fontSize: 12.5),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: controller.importTotal > 0 ? controller.importProgress : null,
+                        minHeight: 5,
+                        backgroundColor: AppColors.surface.withOpacity(0.7),
+                        valueColor: AlwaysStoppedAnimation(AppColors.purple),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        if (controller.importCurrent.isNotEmpty)
+                          Expanded(
+                            child: Text(
+                              '当前：${controller.importCurrent}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.caption.copyWith(fontSize: 11, color: AppColors.inkSoft),
+                            ),
+                          )
+                        else
+                          const Spacer(),
+                        if (controller.importTotal > 0)
+                          Text(
+                            '成功 ${controller.importSuccessCount} · 失败 ${controller.importFailedCount} · ${controller.importDone}/${controller.importTotal}',
+                            style: AppText.caption.copyWith(fontSize: 11, color: AppColors.sub, fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -688,6 +740,9 @@ void _showOutcome(BuildContext context, ImportOutcome outcome) {
     showLuneSnack(context, outcome.message, success: true);
     return;
   }
+  final failed = outcome.failures.isNotEmpty
+      ? outcome.failures
+      : outcome.errors.map((e) => ImportFailure('导入项', e)).toList();
   showDialog<void>(
     context: context,
     barrierColor: Colors.black.withOpacity(0.35),
@@ -695,53 +750,111 @@ void _showOutcome(BuildContext context, ImportOutcome outcome) {
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
+        constraints: const BoxConstraints(maxWidth: 460),
         child: Container(
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
           decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(24), boxShadow: AppShadows.floating),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    outcome.success ? Icons.info_rounded : Icons.error_outline_rounded,
-                    color: outcome.success ? AppColors.amber : const Color(0xFFD93A3F),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(outcome.success ? '部分导入完成' : '导入失败', style: AppText.h3),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (outcome.imported.isNotEmpty)
-                ...outcome.imported.map((e) => Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        children: [
-                          Icon(Icons.check_circle_rounded, size: 16, color: AppColors.green),
-                          const SizedBox(width: 7),
-                          Expanded(child: Text('${e.name} · ${e.format.label} v${e.version}', style: AppText.body.copyWith(fontSize: 13.5))),
-                        ],
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      outcome.success ? Icons.info_rounded : Icons.error_outline_rounded,
+                      color: outcome.success ? AppColors.amber : const Color(0xFFD93A3F),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        outcome.success ? '部分导入完成' : '导入失败',
+                        style: AppText.h3,
                       ),
-                    )),
-              ...outcome.errors.map((e) => Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
-                    child: Text(e, style: AppText.caption.copyWith(color: const Color(0xFFB3261E), height: 1.45, fontWeight: FontWeight.w600)),
-                  )),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                height: 42,
-                child: TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  style: TextButton.styleFrom(backgroundColor: AppColors.accent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
-                  child: Text('知道了', style: AppText.button.copyWith(color: Colors.white)),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  '成功 ${outcome.imported.length} 个 · 失败 ${failed.length} 个',
+                  style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+                ),
+                const SizedBox(height: 10),
+                if (outcome.imported.isNotEmpty)
+                  ...outcome.imported.map((e) => Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            Icon(Icons.check_circle_rounded, size: 16, color: AppColors.green),
+                            const SizedBox(width: 7),
+                            Expanded(child: Text('${e.name} · ${e.format.label} v${e.version}', style: AppText.body.copyWith(fontSize: 13.5))),
+                          ],
+                        ),
+                      )),
+                if (failed.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  ...failed.map((f) => Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: AppColors.dangerSoft, borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 1),
+                              child: Icon(Icons.error_outline_rounded, size: 15, color: Color(0xFFD93A3F)),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(f.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: const Color(0xFFB3261E), height: 1.35)),
+                                  const SizedBox(height: 2),
+                                  Text(f.reason, style: AppText.caption.copyWith(color: const Color(0xFFB3261E), height: 1.4, fontSize: 11.5)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    if (outcome.failures.any((f) => f.retry != null)) ...[
+                      Expanded(
+                        child: SizedBox(
+                          height: 42,
+                          child: TextButton(
+                            onPressed: () async {
+                              final retry = outcome.retryableFailures;
+                              Navigator.of(ctx).pop();
+                              final controller = context.read<SourceController>();
+                              final result = await controller.retryImportFailures(retry);
+                              if (context.mounted) _showOutcome(context, result);
+                            },
+                            style: TextButton.styleFrom(backgroundColor: AppColors.accentSoft, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                            child: Text('重试失败项（${outcome.retryableFailures.length}）', style: AppText.button.copyWith(color: AppColors.accentDeep)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          style: TextButton.styleFrom(backgroundColor: AppColors.accent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                          child: Text('知道了', style: AppText.button.copyWith(color: Colors.white)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

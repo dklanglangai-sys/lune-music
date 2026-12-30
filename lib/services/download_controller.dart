@@ -16,15 +16,19 @@ import 'library_controller.dart';
 import 'settings_controller.dart';
 import 'source_controller.dart';
 
-enum DownloadStatus { resolving, downloading, completed, failed, canceled }
+enum DownloadStatus { queued, resolving, downloading, paused, completed, failed, canceled }
 
 extension DownloadStatusX on DownloadStatus {
   String get label {
     switch (this) {
+      case DownloadStatus.queued:
+        return '等待中';
       case DownloadStatus.resolving:
         return '解析音源';
       case DownloadStatus.downloading:
         return '下载中';
+      case DownloadStatus.paused:
+        return '已暂停';
       case DownloadStatus.completed:
         return '已完成';
       case DownloadStatus.failed:
@@ -45,6 +49,9 @@ class DownloadTask {
   double progress;
   int receivedBytes;
   int totalBytes;
+
+  /// Instantaneous download speed in bytes/second (0 when not transferring).
+  double speedBps;
   String? filePath;
   String? lyricPath;
   String? error;
@@ -57,10 +64,11 @@ class DownloadTask {
     required this.quality,
     required this.directory,
     required this.createdAtMs,
-    this.status = DownloadStatus.resolving,
+    this.status = DownloadStatus.queued,
     this.progress = 0,
     this.receivedBytes = 0,
     this.totalBytes = 0,
+    this.speedBps = 0,
     this.filePath,
     this.lyricPath,
     this.error,
@@ -68,7 +76,12 @@ class DownloadTask {
     this.addedToLibrary = false,
   });
 
-  bool get isActive => status == DownloadStatus.resolving || status == DownloadStatus.downloading;
+  /// Actively running right now (waiting for a slot counts as active).
+  bool get isActive => status == DownloadStatus.queued || status == DownloadStatus.resolving || status == DownloadStatus.downloading;
+  bool get isPaused => status == DownloadStatus.paused;
+
+  /// Not finished yet: active or paused, can still be paused / resumed / canceled.
+  bool get isUnfinished => isActive || isPaused;
   bool get hasLyric => lyricPath != null;
 
   Map<String, dynamic> toJson() => {
@@ -107,15 +120,25 @@ class DownloadTask {
 }
 
 /// Downloads online tracks (or exports local files) to a user-selected folder.
-/// Each attempt is single-shot: failures never retry automatically.
+/// Up to [maxConcurrent] tasks run at once, the rest wait in a queue; every
+/// task exposes live progress / speed / status and supports pause, resume,
+/// retry and cancel. Each attempt is single-shot: failures never retry
+/// automatically.
 class DownloadController extends ChangeNotifier {
   DownloadController({required this.settings, required this.sources, required this.library});
   final SettingsController settings;
   final SourceController sources;
   final LibraryController library;
 
+  /// How many downloads may run at the same time; extra tasks show as 等待中.
+  static const int maxConcurrent = 2;
+
   final List<DownloadTask> _tasks = [];
   final Set<String> _cancelRequested = {};
+  final Set<String> _pauseRequested = {};
+  final List<String> _pending = [];
+  final Map<String, Completer<void>> _waiters = {};
+  int _running = 0;
   String? _defaultDir;
   bool _initialized = false;
   int _seq = 0;
@@ -125,8 +148,9 @@ class DownloadController extends ChangeNotifier {
   String get defaultDir => _defaultDir ?? '';
   String get effectiveDir => (settings.downloadDir != null && settings.downloadDir!.isNotEmpty) ? settings.downloadDir! : defaultDir;
   bool get isUsingCustomDir => settings.downloadDir != null && settings.downloadDir!.isNotEmpty;
-  List<DownloadTask> get activeTasks => _tasks.where((t) => t.isActive).toList();
-  int get activeCount => _tasks.where((t) => t.isActive).length;
+  List<DownloadTask> get activeTasks => _tasks.where((t) => t.isUnfinished).toList();
+  int get activeCount => _tasks.where((t) => t.isUnfinished).length;
+  int get runningCount => _tasks.where((t) => t.isActive).length;
 
   Future<void> init() async {
     try {
@@ -155,10 +179,11 @@ class DownloadController extends ChangeNotifier {
       try {
         final task = DownloadTask.fromJson(Map<String, dynamic>.from(raw));
         if (task.track.id.isEmpty) continue;
-        if (task.isActive) {
+        if (task.isUnfinished) {
           task.status = DownloadStatus.failed;
           task.error = '应用重启导致下载中断，可点击重试';
         }
+        task.speedBps = 0;
         _tasks.add(task);
       } catch (_) {}
     }
@@ -264,7 +289,8 @@ class DownloadController extends ChangeNotifier {
     return candidate;
   }
 
-  /// Starts one download/export attempt. Returns the created task.
+  /// Starts one download/export task and waits until it finishes (queued tasks
+  /// wait for a free slot first). Returns the task with its final status.
   Future<DownloadTask> startDownload(Track track, {String? quality, String? directory}) async {
     final dir = (directory != null && directory.trim().isNotEmpty) ? directory.trim() : effectiveDir;
     final task = DownloadTask(
@@ -273,28 +299,108 @@ class DownloadController extends ChangeNotifier {
       quality: quality ?? 'high',
       directory: dir,
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      status: DownloadStatus.queued,
     );
     _tasks.insert(0, task);
     notifyListeners();
-    await _runTask(task);
+    await _schedule(task);
     return task;
   }
 
   Future<void> retryTask(String taskId) async {
     final task = _firstWhereOrNull(taskId);
-    if (task == null || task.isActive) return;
+    if (task == null || task.isUnfinished) return;
+    _resetForRun(task);
     task.attempts++;
-    task.status = DownloadStatus.resolving;
+    notifyListeners();
+    await _schedule(task);
+  }
+
+  Future<void> resumeTask(String taskId) async {
+    final task = _firstWhereOrNull(taskId);
+    if (task == null || !task.isPaused) return;
+    _pauseRequested.remove(task.id);
+    _resetForRun(task);
+    notifyListeners();
+    await _schedule(task);
+  }
+
+  void pauseTask(String taskId) {
+    final task = _firstWhereOrNull(taskId);
+    if (task == null) return;
+    if (task.status == DownloadStatus.queued) {
+      _pending.remove(task.id);
+      task.status = DownloadStatus.paused;
+      task.speedBps = 0;
+      _completeWaiter(task.id);
+      notifyListeners();
+      unawaited(_persist());
+      return;
+    }
+    if (task.status == DownloadStatus.resolving || task.status == DownloadStatus.downloading) {
+      _pauseRequested.add(task.id);
+      notifyListeners();
+    }
+  }
+
+  void _resetForRun(DownloadTask task) {
+    task.status = DownloadStatus.queued;
     task.progress = 0;
     task.receivedBytes = 0;
     task.totalBytes = 0;
+    task.speedBps = 0;
     task.error = null;
     task.filePath = null;
     task.lyricPath = null;
     task.addedToLibrary = false;
     _cancelRequested.remove(task.id);
-    notifyListeners();
-    await _runTask(task);
+    _pauseRequested.remove(task.id);
+    _pending.remove(task.id);
+  }
+
+  Future<void> _schedule(DownloadTask task) {
+    final waiter = Completer<void>();
+    _waiters[task.id] = waiter;
+    if (_running >= maxConcurrent) {
+      task.status = DownloadStatus.queued;
+      _pending.add(task.id);
+      notifyListeners();
+      unawaited(_persist());
+      return waiter.future;
+    }
+    unawaited(_runOne(task).whenComplete(() {
+      _completeWaiter(task.id);
+    }));
+    return waiter.future;
+  }
+
+  Future<void> _runOne(DownloadTask task) async {
+    _running++;
+    try {
+      await _runTask(task);
+    } finally {
+      _running--;
+      _drainQueue();
+    }
+  }
+
+  void _drainQueue() {
+    while (_running < maxConcurrent && _pending.isNotEmpty) {
+      final id = _pending.removeAt(0);
+      final task = _firstWhereOrNull(id);
+      if (task == null || task.status != DownloadStatus.queued) {
+        _completeWaiter(id);
+        continue;
+      }
+      unawaited(_runOne(task).whenComplete(() {
+        _completeWaiter(id);
+      }));
+    }
+  }
+
+  void _completeWaiter(String id) {
+    final w = _waiters.remove(id);
+    if (w != null && !w.isCompleted) w.complete();
   }
 
   DownloadTask? _firstWhereOrNull(String id) {
@@ -306,6 +412,18 @@ class DownloadController extends ChangeNotifier {
 
   Future<void> _runTask(DownloadTask task) async {
     await _persist();
+    if (_cancelRequested.contains(task.id)) {
+      _markCanceled(task);
+      return;
+    }
+    if (_pauseRequested.contains(task.id)) {
+      _markPaused(task);
+      return;
+    }
+    task.status = DownloadStatus.resolving;
+    task.error = null;
+    task.speedBps = 0;
+    notifyListeners();
     if (!await _prepareDir(task.directory, task)) {
       await _persist();
       return;
@@ -321,12 +439,15 @@ class DownloadController extends ChangeNotifier {
         final ext = p.extension(path).replaceFirst('.', '').toLowerCase();
         final dest = _uniqueDestination(task.directory, _safeName('${track.displayArtist} - ${track.title}'), ext.isEmpty ? 'mp3' : ext);
         task.status = DownloadStatus.downloading;
+        task.totalBytes = await File(path).length();
         notifyListeners();
+        final sw = Stopwatch()..start();
         await File(path).copy(dest);
         task.filePath = dest;
         task.receivedBytes = await File(dest).length();
         task.totalBytes = task.receivedBytes;
         task.progress = 1;
+        task.speedBps = sw.elapsedMilliseconds > 0 ? task.receivedBytes * 1000 / sw.elapsedMilliseconds : 0;
         task.status = DownloadStatus.completed;
         task.addedToLibrary = await _finishWithLyrics(task, dest);
         await _persist();
@@ -335,15 +456,19 @@ class DownloadController extends ChangeNotifier {
       }
       // Online: resolve automatically through the currently available sources.
       final resolved = await sources.resolveTrack(track, mfQuality: task.quality);
+      if (_cancelRequested.contains(task.id)) {
+        _markCanceled(task);
+        return;
+      }
+      if (_pauseRequested.contains(task.id)) {
+        _markPaused(task);
+        return;
+      }
       if (resolved.audio.assetPath != null) {
         assetPath = resolved.audio.assetPath;
       } else {
         url = resolved.audio.url;
         headers = Map<String, String>.from(resolved.audio.headers);
-      }
-      if (_cancelRequested.contains(task.id)) {
-        _markCanceled(task);
-        return;
       }
       if (assetPath != null) {
         final data = await rootBundle.load(assetPath);
@@ -392,6 +517,9 @@ class DownloadController extends ChangeNotifier {
         final part = File('$dest.part');
         final sink = part.openWrite();
         var received = 0;
+        final sw = Stopwatch()..start();
+        var lastSampleMs = 0;
+        var lastSampleBytes = 0;
         try {
           await for (final chunk in resp.stream.timeout(const Duration(seconds: 30))) {
             if (_cancelRequested.contains(task.id)) {
@@ -400,11 +528,25 @@ class DownloadController extends ChangeNotifier {
               _markCanceled(task);
               return;
             }
+            if (_pauseRequested.contains(task.id)) {
+              await sink.close();
+              if (await part.exists()) await part.delete();
+              _markPaused(task);
+              return;
+            }
             sink.add(chunk);
             received += chunk.length;
             task.receivedBytes = received;
             if (total > 0) {
               task.progress = (received / total).clamp(0.0, 1.0);
+            }
+            final ms = sw.elapsedMilliseconds;
+            if (ms - lastSampleMs >= 400) {
+              final deltaBytes = received - lastSampleBytes;
+              final deltaMs = ms - lastSampleMs;
+              if (deltaMs > 0) task.speedBps = deltaBytes * 1000 / deltaMs;
+              lastSampleMs = ms;
+              lastSampleBytes = received;
             }
             notifyListeners();
           }
@@ -426,6 +568,7 @@ class DownloadController extends ChangeNotifier {
         task.receivedBytes = received;
         if (task.totalBytes <= 0) task.totalBytes = received;
         task.progress = 1;
+        task.speedBps = 0;
         task.status = DownloadStatus.completed;
         task.addedToLibrary = await _finishWithLyrics(task, finalFile.path, resolved: resolved.audio);
         await _persist();
@@ -438,12 +581,19 @@ class DownloadController extends ChangeNotifier {
         _markCanceled(task);
         return;
       }
+      if (_pauseRequested.contains(task.id)) {
+        _markPaused(task);
+        return;
+      }
       task.status = DownloadStatus.failed;
+      task.speedBps = 0;
       var msg = e.toString();
       if (msg.startsWith('Exception: ')) msg = msg.substring('Exception: '.length);
       task.error = msg.split('\n').first;
       await _persist();
       notifyListeners();
+    } finally {
+      if (task.status != DownloadStatus.downloading) task.speedBps = 0;
     }
   }
 
@@ -502,41 +652,68 @@ class DownloadController extends ChangeNotifier {
 
   void _markCanceled(DownloadTask task) {
     _cancelRequested.remove(task.id);
+    _pauseRequested.remove(task.id);
+    _pending.remove(task.id);
     task.status = DownloadStatus.canceled;
+    task.speedBps = 0;
     task.error = null;
+    unawaited(_persist());
+    notifyListeners();
+  }
+
+  void _markPaused(DownloadTask task) {
+    _pauseRequested.remove(task.id);
+    task.status = DownloadStatus.paused;
+    task.speedBps = 0;
     unawaited(_persist());
     notifyListeners();
   }
 
   void cancelTask(String id) {
     final task = _firstWhereOrNull(id);
-    if (task == null || !task.isActive) return;
-    _cancelRequested.add(task.id);
-    if (task.status == DownloadStatus.resolving) {
+    if (task == null) return;
+    if (task.status == DownloadStatus.queued) {
+      _pending.remove(task.id);
+      _completeWaiter(task.id);
       _markCanceled(task);
-    } else {
-      notifyListeners();
+      return;
     }
+    if (task.status == DownloadStatus.paused) {
+      _markCanceled(task);
+      return;
+    }
+    if (!task.isActive) return;
+    _cancelRequested.add(task.id);
+    notifyListeners();
   }
 
   Future<void> removeTask(String id) async {
     _cancelRequested.remove(id);
+    _pauseRequested.remove(id);
+    _pending.remove(id);
+    _completeWaiter(id);
     _tasks.removeWhere((t) => t.id == id);
     notifyListeners();
     await _persist();
   }
 
   Future<void> clearFinished() async {
-    _tasks.removeWhere((t) => !t.isActive);
+    _tasks.removeWhere((t) => !t.isUnfinished);
     notifyListeners();
     await _persist();
   }
 
-  /// Human-friendly byte progress label.
+  /// Human-friendly byte progress label (已下载 / 总大小).
   String progressLabel(DownloadTask task) {
     if (task.status == DownloadStatus.completed) return formatBytes(task.receivedBytes);
     if (task.totalBytes > 0) return '${formatBytes(task.receivedBytes)} / ${formatBytes(task.totalBytes)}';
     if (task.receivedBytes > 0) return formatBytes(task.receivedBytes);
     return '';
+  }
+
+  /// Human-friendly transfer speed label, e.g. `1.2 MB/s`.
+  String speedLabel(DownloadTask task) {
+    if (task.status != DownloadStatus.downloading || task.speedBps <= 0) return '';
+    return '${formatBytes(task.speedBps.round())}/s';
   }
 }

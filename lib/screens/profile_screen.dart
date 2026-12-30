@@ -15,7 +15,7 @@ import '../utils/formatters.dart';
 import '../widgets/common.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/lune_logo.dart';
-import 'download_history_screen.dart';
+import 'downloads_screen.dart';
 import 'equalizer_screen.dart';
 import 'listen_together_screen.dart';
 import 'share_center_screen.dart';
@@ -488,27 +488,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
             icon: Icons.tune_rounded,
             label: '均衡器',
             subtitle: settings.eqEnabled ? '已开启 · ${settings.eqPresetLabel}' : null,
-            onTap: () => _openPanel(context, _equalizerCard(context, settings, player)),
+            onTap: () => _openPanel(context, () => _equalizerCard(context, settings, player)),
           ),
           _quickDivider(),
           _quickRow(
             icon: Icons.access_time_rounded,
             label: '定时关闭',
             subtitle: sleepActive ? '已开启' : null,
-            onTap: () => _openPanel(context, _sleepTimerCard(context, player)),
+            onTap: () => _openPanel(context, () => _sleepTimerCard(context, player)),
           ),
           _quickDivider(),
           _quickRow(
             icon: Icons.cloud_outlined,
             label: '在线服务',
             subtitle: online.isConnected ? online.statusLabel : null,
-            onTap: () => _openPanel(context, _onlineCard(context, online, together)),
+            onTap: () => _openPanel(context, () => _onlineCard(context, online, together)),
           ),
           _quickDivider(),
           _quickRow(
             icon: Icons.download_outlined,
             label: '下载管理',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadHistoryScreen())),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadsScreen())),
           ),
           _quickDivider(),
           _quickRow(
@@ -526,7 +526,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _quickRow(
             icon: Icons.bar_chart_rounded,
             label: '最近播放',
-            onTap: () => _openPanel(context, const _RecentPlaysPanel()),
+            onTap: () => _openPanel(context, () => const _RecentPlaysPanel()),
           ),
           _quickDivider(),
           _quickRow(
@@ -568,7 +568,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Divider(height: 1, color: AppColors.lineSoft),
       );
 
-  void _openPanel(BuildContext context, Widget child) {
+  void _openPanel(BuildContext context, Widget Function() builder) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -587,7 +587,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: AppColors.fillStrong, borderRadius: BorderRadius.circular(2))),
-                child,
+                _PanelWatch(builder: builder),
               ],
             ),
           ),
@@ -901,6 +901,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
 
+}
+
+/// Rebuilds a modal panel's content whenever playback / settings / online
+/// state changes, so switches inside the sheet (equalizer, sleep timer,
+/// online service…) update immediately without closing and reopening it.
+class _PanelWatch extends StatelessWidget {
+  final Widget Function() builder;
+  const _PanelWatch({required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<SettingsController>();
+    context.watch<PlayerController>();
+    context.watch<OnlineController>();
+    context.watch<ListenTogetherController>();
+    return builder();
+  }
 }
 
 /// Recent plays panel shown in the bottom sheet from「我的 → 最近播放」.

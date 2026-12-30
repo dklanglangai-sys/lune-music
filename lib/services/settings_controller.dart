@@ -12,6 +12,11 @@ import 'storage_service.dart';
 /// Persists user preferences for appearance, playback, lyric animation,
 /// equalizer, download folder and failure handling. Kept separate from
 /// data-source settings.
+/// 解析在线音源时的默认等待秒数，以及用户可自定义的范围。
+const int kDefaultLoadTimeoutSeconds = 30;
+const int kMinLoadTimeoutSeconds = 5;
+const int kMaxLoadTimeoutSeconds = 180;
+
 class SettingsController extends ChangeNotifier {
   SettingsController(this.storage, {DatabaseService? database}) : _database = database;
   final StorageService storage;
@@ -58,6 +63,9 @@ class SettingsController extends ChangeNotifier {
   bool _queueDuplicateCheck = true;
   QueueDuplicatePolicy _queueDuplicatePolicy = QueueDuplicatePolicy.keepNewest;
   MiniPlayerStyle _miniPlayerStyle = MiniPlayerStyle.glass;
+  int _loadTimeoutSeconds = kDefaultLoadTimeoutSeconds;
+  bool _autoRetryOnTimeout = true;
+  bool _allowPlayWithOtherMusic = false;
   bool _loaded = false;
 
   AppThemeMode get themeMode => _themeMode;
@@ -90,6 +98,9 @@ class SettingsController extends ChangeNotifier {
   bool get queueDuplicateCheck => _queueDuplicateCheck;
   QueueDuplicatePolicy get queueDuplicatePolicy => _queueDuplicatePolicy;
   MiniPlayerStyle get miniPlayerStyle => _miniPlayerStyle;
+  int get loadTimeoutSeconds => _loadTimeoutSeconds;
+  bool get autoRetryOnTimeout => _autoRetryOnTimeout;
+  bool get allowPlayWithOtherMusic => _allowPlayWithOtherMusic;
   bool get isLoaded => _loaded;
 
   /// Resolved widget dimensions in launcher cells.
@@ -195,6 +206,10 @@ class SettingsController extends ChangeNotifier {
         (e) => e.name == loaded['miniPlayerStyle']?.toString(),
         orElse: () => MiniPlayerStyle.glass,
       );
+      _loadTimeoutSeconds = ((loaded['loadTimeoutSeconds'] as num?)?.toInt() ?? kDefaultLoadTimeoutSeconds)
+          .clamp(kMinLoadTimeoutSeconds, kMaxLoadTimeoutSeconds);
+      _autoRetryOnTimeout = loaded['autoRetryOnTimeout'] != false;
+      _allowPlayWithOtherMusic = loaded['allowPlayWithOtherMusic'] == true;
     }
     _loaded = true;
     notifyListeners();
@@ -232,6 +247,9 @@ class SettingsController extends ChangeNotifier {
       'queueDuplicateCheck': _queueDuplicateCheck,
       'queueDuplicatePolicy': _queueDuplicatePolicy.name,
       'miniPlayerStyle': _miniPlayerStyle.name,
+      'loadTimeoutSeconds': _loadTimeoutSeconds,
+      'autoRetryOnTimeout': _autoRetryOnTimeout,
+      'allowPlayWithOtherMusic': _allowPlayWithOtherMusic,
     }));
   }
 
@@ -439,6 +457,28 @@ class SettingsController extends ChangeNotifier {
   Future<void> setMiniPlayerStyle(MiniPlayerStyle style) async {
     if (_miniPlayerStyle == style) return;
     _miniPlayerStyle = style;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLoadTimeoutSeconds(int seconds) async {
+    final clamped = seconds.clamp(kMinLoadTimeoutSeconds, kMaxLoadTimeoutSeconds);
+    if (_loadTimeoutSeconds == clamped) return;
+    _loadTimeoutSeconds = clamped;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAutoRetryOnTimeout(bool value) async {
+    if (_autoRetryOnTimeout == value) return;
+    _autoRetryOnTimeout = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAllowPlayWithOtherMusic(bool value) async {
+    if (_allowPlayWithOtherMusic == value) return;
+    _allowPlayWithOtherMusic = value;
     notifyListeners();
     await _persist();
   }

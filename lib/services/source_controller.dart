@@ -12,12 +12,29 @@ import '../utils/formatters.dart';
 import 'source_runtime.dart';
 import 'storage_service.dart';
 
+class ImportSourceRef {
+  final String kind; // 'file' | 'url' | 'script'
+  final String value;
+  final String? fileName;
+  const ImportSourceRef({required this.kind, required this.value, this.fileName});
+}
+
+class ImportFailure {
+  final String label;
+  final String reason;
+  final ImportSourceRef? retry;
+  const ImportFailure(this.label, this.reason, {this.retry});
+  String get message => '$label：$reason';
+}
+
 class ImportOutcome {
   final List<SourceEntry> imported;
   final List<String> errors;
-  const ImportOutcome({this.imported = const [], this.errors = const []});
+  final List<ImportFailure> failures;
+  const ImportOutcome({this.imported = const [], this.errors = const [], this.failures = const []});
   bool get success => imported.isNotEmpty;
   bool get partial => imported.isNotEmpty && errors.isNotEmpty;
+  List<ImportFailure> get retryableFailures => failures.where((f) => f.retry != null).toList();
   String get message {
     if (imported.isEmpty) return errors.isEmpty ? '没有可导入的数据源' : errors.first;
     final names = imported.map((e) => e.name).join('、');
@@ -53,13 +70,28 @@ class SourceController extends ChangeNotifier {
   bool _loading = true;
   bool _importing = false;
   String _importingLabel = '';
+  int _importTotal = 0;
+  int _importDone = 0;
+  int _importOk = 0;
+  int _importFailed = 0;
+  String _importCurrent = '';
   String _defaultMfQuality = 'high';
   String _defaultLxQuality = '320k';
   bool _autoSkipOnError = true;
 
+  /// Wait budget for resolving a playable URL (from user settings).
+  Duration resolveTimeout = const Duration(seconds: 30);
+
   bool get isLoading => _loading;
   bool get isImporting => _importing;
   String get importingLabel => _importingLabel;
+  /// Import progress (0-based counters) used by the sources screen banner.
+  int get importTotal => _importTotal;
+  int get importDone => _importDone;
+  int get importSuccessCount => _importOk;
+  int get importFailedCount => _importFailed;
+  String get importCurrent => _importCurrent;
+  double get importProgress => _importTotal <= 0 ? 0 : (_importDone / _importTotal).clamp(0.0, 1.0);
   List<SourceEntry> get sources => List.unmodifiable(_sources);
   List<SourceEntry> get enabledSources => _sources.where((s) => s.enabled).toList();
   String get defaultMfQuality => _defaultMfQuality;
@@ -173,66 +205,126 @@ class SourceController extends ChangeNotifier {
     return t.startsWith('{') || t.startsWith('[');
   }
 
-  Future<ImportOutcome> importFromUrl(String url) async {
+  Future<ImportOutcome> importFromUrl(String url, {bool trackProgress = true}) async {
     final trimmed = url.trim();
     if (!_looksLikeUrl(trimmed)) {
       return const ImportOutcome(errors: ['请输入以 http:// 或 https:// 开头的链接']);
     }
-    _setImporting(true, '正在下载数据源…');
+    if (trackProgress) _beginImport(1, '正在下载数据源…');
     try {
       final client = http.Client();
       try {
         final resp = await client.get(Uri.parse(trimmed)).timeout(const Duration(seconds: 25));
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
-          return ImportOutcome(errors: ['下载失败（HTTP ${resp.statusCode}）']);
+          final fail = ImportFailure(trimmed, '下载失败（HTTP ${resp.statusCode}）', retry: ImportSourceRef(kind: 'url', value: trimmed));
+          if (trackProgress) _updateImport(1, ok: 0, failed: 1);
+          return ImportOutcome(errors: [fail.reason], failures: [fail]);
         }
         final text = utf8.decode(resp.bodyBytes, allowMalformed: true);
         final ct = resp.headers['content-type'] ?? '';
         final fileName = Uri.parse(trimmed).pathSegments.isNotEmpty ? Uri.parse(trimmed).pathSegments.last : null;
         if (ct.contains('json') || _looksLikeJson(text)) {
-          return await _importSubscription(text, baseUrl: trimmed);
+          final outcome = await _importSubscription(text, baseUrl: trimmed, trackProgress: trackProgress);
+          if (trackProgress) _updateImport(1, ok: outcome.imported.length, failed: outcome.failures.length);
+          return outcome;
         }
-        return await importScriptText(text, fileName: fileName, persist: false);
+        final outcome = await importScriptText(text, fileName: fileName, persist: false, trackProgress: false);
+        if (trackProgress) _updateImport(1, ok: outcome.imported.length, failed: outcome.failures.isEmpty && outcome.errors.isNotEmpty ? outcome.errors.length : outcome.failures.length);
+        return outcome;
       } finally {
         client.close();
       }
     } catch (e) {
-      return ImportOutcome(errors: ['下载失败：$e']);
+      final fail = ImportFailure(trimmed, '下载失败：${_firstLine(e.toString())}', retry: ImportSourceRef(kind: 'url', value: trimmed));
+      if (trackProgress) _updateImport(1, ok: 0, failed: 1);
+      return ImportOutcome(errors: [fail.reason], failures: [fail]);
     } finally {
-      _setImporting(false, '');
+      if (trackProgress) _endImport();
     }
   }
 
-  Future<ImportOutcome> importFiles(List<String> paths) async {
-    _setImporting(true, '正在读取脚本…');
+  Future<ImportOutcome> importFiles(List<String> paths, {bool trackProgress = true}) async {
+    final targets = paths.where((p) => p.trim().isNotEmpty).toList();
+    if (targets.isEmpty) return const ImportOutcome(errors: ['没有可导入的文件']);
     final imported = <SourceEntry>[];
-    final errors = <String>[];
+    final failures = <ImportFailure>[];
+    if (trackProgress) _beginImport(targets.length);
     try {
-      for (final path in paths.take(20)) {
+      for (var i = 0; i < targets.length; i++) {
+        final path = targets[i];
+        final name = path.split(Platform.pathSeparator).last;
+        if (trackProgress) _updateImport(i, current: name, label: '正在导入 $name（${i + 1}/${targets.length}）');
+        ImportSourceRef ref() => ImportSourceRef(kind: 'file', value: path, fileName: name);
         try {
           final file = File(path);
-          if (!await file.exists()) continue;
-          final name = path.split(Platform.pathSeparator).last;
-          final bytes = await file.readAsBytes();
-          if (bytes.length > 2 * 1024 * 1024) {
-            errors.add('$name：脚本超过 2MB 限制');
-            continue;
+          if (!await file.exists()) {
+            failures.add(ImportFailure(name, '文件不存在', retry: ref()));
+          } else {
+            final bytes = await file.readAsBytes();
+            if (bytes.length > 2 * 1024 * 1024) {
+              failures.add(ImportFailure(name, '脚本超过 2MB 限制', retry: ref()));
+            } else {
+              final text = utf8.decode(bytes, allowMalformed: true);
+              final outcome = _looksLikeJson(text) && !text.contains('module.exports')
+                  ? await _importSubscription(text, fileNameHint: name, trackProgress: false)
+                  : await importScriptText(text, fileName: name, persist: false, trackProgress: false);
+              imported.addAll(outcome.imported);
+              if (outcome.failures.isNotEmpty) {
+                failures.addAll(outcome.failures.map((f) => ImportFailure('$name · ${f.label}', f.reason, retry: f.retry ?? ref())));
+              } else {
+                failures.addAll(outcome.errors.map((e) => ImportFailure(name, e, retry: ref())));
+              }
+            }
           }
-          final text = utf8.decode(bytes, allowMalformed: true);
-          final outcome = _looksLikeJson(text) && !text.contains('module.exports')
-              ? await _importSubscription(text, fileNameHint: name)
-              : await importScriptText(text, fileName: name, persist: false);
-          imported.addAll(outcome.imported);
-          errors.addAll(outcome.errors);
         } catch (e) {
-          errors.add('$path：$e');
+          failures.add(ImportFailure(name, _firstLine(e.toString()), retry: ref()));
         }
+        if (trackProgress) _updateImport(i + 1, ok: imported.length, failed: failures.length);
       }
       await _persist();
     } finally {
-      _setImporting(false, '');
+      if (trackProgress) _endImport();
     }
-    return ImportOutcome(imported: imported, errors: errors);
+    return ImportOutcome(imported: imported, errors: failures.map((f) => f.message).toList(), failures: failures);
+  }
+
+  /// Retries the failed items of a previous import (files / URLs / scripts).
+  Future<ImportOutcome> retryImportFailures(List<ImportFailure> failures) async {
+    final retryable = failures.where((f) => f.retry != null).toList();
+    if (retryable.isEmpty) return const ImportOutcome(errors: ['没有可重试的失败项']);
+    final imported = <SourceEntry>[];
+    final remaining = <ImportFailure>[];
+    _beginImport(retryable.length);
+    try {
+      for (var i = 0; i < retryable.length; i++) {
+        final f = retryable[i];
+        final ref = f.retry!;
+        _updateImport(i, current: f.label, label: '正在重试 ${f.label}（${i + 1}/${retryable.length}）');
+        try {
+          ImportOutcome outcome;
+          if (ref.kind == 'url') {
+            outcome = await importFromUrl(ref.value, trackProgress: false);
+          } else if (ref.kind == 'file') {
+            outcome = await importFiles([ref.value], trackProgress: false);
+          } else {
+            outcome = await importScriptText(ref.value, fileName: ref.fileName, persist: false, trackProgress: false);
+          }
+          imported.addAll(outcome.imported);
+          if (outcome.failures.isNotEmpty) {
+            remaining.addAll(outcome.failures);
+          } else {
+            remaining.addAll(outcome.errors.map((e) => ImportFailure(f.label, e, retry: ref)));
+          }
+        } catch (e) {
+          remaining.add(ImportFailure(f.label, _firstLine(e.toString()), retry: ref));
+        }
+        _updateImport(i + 1, ok: imported.length, failed: remaining.length);
+      }
+      await _persist();
+    } finally {
+      _endImport();
+    }
+    return ImportOutcome(imported: imported, errors: remaining.map((f) => f.message).toList(), failures: remaining);
   }
 
   Future<ImportOutcome> importScriptText(
@@ -240,6 +332,7 @@ class SourceController extends ChangeNotifier {
     String? fileName,
     bool enabled = true,
     bool persist = true,
+    bool trackProgress = true,
   }) async {
     final text = content.replaceFirst('\uFEFF', '').trim();
     if (text.isEmpty) return const ImportOutcome(errors: ['脚本内容为空']);
@@ -253,7 +346,7 @@ class SourceController extends ChangeNotifier {
     if (format == null) {
       return const ImportOutcome(errors: ['无法识别的数据源格式：既不是 MusicFree 插件，也不是 LXMUSIC 自定义源']);
     }
-    _setImporting(true, '正在校验脚本…');
+    if (trackProgress) _beginImport(1, '正在校验脚本…');
     try {
       final parsed = await _validateAndBuild(text, format, fileName ?? 'source.js', enabled: enabled);
       if (parsed is String) {
@@ -286,9 +379,10 @@ class SourceController extends ChangeNotifier {
       _addLog(stored.id, 'info', existingIdx >= 0 ? '脚本已更新 · ${stored.name} v${stored.version}' : '脚本已导入 · ${stored.name} v${stored.version}');
       notifyListeners();
       if (persist) await _persist();
+      if (trackProgress) _updateImport(1, ok: 1, failed: 0);
       return ImportOutcome(imported: [stored]);
     } finally {
-      _setImporting(false, '');
+      if (trackProgress) _endImport();
     }
   }
 
@@ -383,7 +477,12 @@ class SourceController extends ChangeNotifier {
     }
   }
 
-  Future<ImportOutcome> _importSubscription(String text, {String? baseUrl, String? fileNameHint}) async {
+  Future<ImportOutcome> _importSubscription(
+    String text, {
+    String? baseUrl,
+    String? fileNameHint,
+    bool trackProgress = true,
+  }) async {
     dynamic decoded;
     try {
       decoded = jsonDecode(text);
@@ -418,35 +517,70 @@ class SourceController extends ChangeNotifier {
       return const ImportOutcome(errors: ['订阅 JSON 中没有找到插件脚本地址']);
     }
     final imported = <SourceEntry>[];
-    final errors = <String>[];
+    final failures = <ImportFailure>[];
     final client = http.Client();
+    if (trackProgress) _beginImport(unique.length);
     try {
-      for (final u in unique.take(20)) {
+      // Import every plugin URL in the subscription — never truncate.
+      for (var i = 0; i < unique.length; i++) {
+        final u = unique[i];
+        if (trackProgress) _updateImport(i, current: u, label: '正在导入 ${i + 1}/${unique.length}');
         try {
           final resp = await client.get(Uri.parse(u)).timeout(const Duration(seconds: 20));
           if (resp.statusCode < 200 || resp.statusCode >= 300) {
-            errors.add('$u：HTTP ${resp.statusCode}');
-            continue;
+            failures.add(ImportFailure(u, 'HTTP ${resp.statusCode}', retry: ImportSourceRef(kind: 'url', value: u)));
+          } else {
+            final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
+            final name = Uri.parse(u).pathSegments.isNotEmpty ? Uri.parse(u).pathSegments.last : null;
+            final outcome = await importScriptText(body, fileName: name, persist: false, trackProgress: false);
+            imported.addAll(outcome.imported);
+            if (outcome.failures.isNotEmpty) {
+              failures.addAll(outcome.failures.map((f) => ImportFailure('${f.label.isEmpty ? u : f.label}', f.reason, retry: f.retry ?? ImportSourceRef(kind: 'url', value: u))));
+            } else {
+              failures.addAll(outcome.errors.map((e) => ImportFailure(u, e, retry: ImportSourceRef(kind: 'url', value: u))));
+            }
           }
-          final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
-          final name = Uri.parse(u).pathSegments.isNotEmpty ? Uri.parse(u).pathSegments.last : null;
-          final outcome = await importScriptText(body, fileName: name, persist: false);
-          imported.addAll(outcome.imported);
-          errors.addAll(outcome.errors);
         } catch (e) {
-          errors.add('$u：${_firstLine(e.toString())}');
+          failures.add(ImportFailure(u, _firstLine(e.toString()), retry: ImportSourceRef(kind: 'url', value: u)));
         }
+        if (trackProgress) _updateImport(i + 1, ok: imported.length, failed: failures.length);
       }
     } finally {
       client.close();
       await _persist();
+      if (trackProgress) _endImport();
     }
-    return ImportOutcome(imported: imported, errors: errors);
+    return ImportOutcome(imported: imported, errors: failures.map((f) => f.message).toList(), failures: failures);
   }
 
-  void _setImporting(bool value, String label) {
-    _importing = value;
+  void _beginImport(int total, [String label = '']) {
+    _importing = true;
+    _importTotal = total;
+    _importDone = 0;
+    _importOk = 0;
+    _importFailed = 0;
+    _importCurrent = '';
     _importingLabel = label;
+    notifyListeners();
+  }
+
+  void _updateImport(int done, {String? current, int? ok, int? failed, String? label}) {
+    _importDone = done;
+    if (current != null) _importCurrent = current;
+    if (ok != null) _importOk = ok;
+    if (failed != null) _importFailed = failed;
+    if (label != null) _importingLabel = label;
+    notifyListeners();
+  }
+
+  void _endImport() {
+    _importing = false;
+    _importingLabel = '';
+    _importTotal = 0;
+    _importDone = 0;
+    _importOk = 0;
+    _importFailed = 0;
+    _importCurrent = '';
     notifyListeners();
   }
 
@@ -870,7 +1004,7 @@ class SourceController extends ChangeNotifier {
       dynamic res;
       if (entry.methods.contains('getMediaSource')) {
         _addLog(entry.id, 'info', 'getMediaSource("${track.title}", "$quality")');
-        res = await rt.invokeMusicFree('getMediaSource', [item, quality], timeout: const Duration(seconds: 25));
+        res = await rt.invokeMusicFree('getMediaSource', [item, quality], timeout: resolveTimeout);
       }
       String? url;
       Map<String, String> headers = {};
@@ -935,7 +1069,7 @@ class SourceController extends ChangeNotifier {
             'source': src.key,
             'action': 'musicUrl',
             'info': {'type': src.key == 'local' ? null : quality, 'musicInfo': musicInfo},
-          }, timeout: const Duration(seconds: 25));
+          }, timeout: resolveTimeout);
           final url = _extractUrl(res);
           if (url != null && url.isNotEmpty) {
             await _markRuntimeOk(entry);

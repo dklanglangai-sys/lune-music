@@ -84,10 +84,50 @@ class SettingsScreen extends StatelessWidget {
                 _groupTitle('播放'),
                 _group([
                   _ActionRow(
+                    icon: Icons.timer_outlined,
+                    color: AppColors.accent,
+                    title: '等待加载秒数',
+                    subtitle: '解析外部音乐源最多等待 ${settings.loadTimeoutSeconds} 秒 · 超时会给出提示并支持重试',
+                    onTap: () => _pickLoadTimeout(context, settings),
+                  ),
+                  _divider(),
+                  _SwitchRow(
+                    icon: Icons.autorenew_rounded,
+                    color: AppColors.blue,
+                    title: '加载超时自动重试',
+                    subtitle: settings.autoRetryOnTimeout
+                        ? '已开启 · 超时后自动重新解析一次，仍失败再提示'
+                        : '已关闭 · 超时后直接提示，由你手动点击重试',
+                    value: settings.autoRetryOnTimeout,
+                    onChanged: (v) async {
+                      await settings.setAutoRetryOnTimeout(v);
+                      if (context.mounted) showLuneSnack(context, v ? '已开启：加载超时后自动重试一次' : '已关闭：加载超时后直接提示');
+                    },
+                  ),
+                  _divider(),
+                  _SwitchRow(
+                    icon: Icons.library_music_rounded,
+                    color: AppColors.purple,
+                    title: '允许与其他音乐同时播放',
+                    subtitle: settings.allowPlayWithOtherMusic
+                        ? '已开启 · 不抢占音频焦点，可与其它音乐 App 同时出声'
+                        : '已关闭 · 独占音频焦点，其它应用开始发声时按下方策略处理',
+                    value: settings.allowPlayWithOtherMusic,
+                    onChanged: (v) async {
+                      await settings.setAllowPlayWithOtherMusic(v);
+                      if (context.mounted) {
+                        showLuneSnack(context, v ? '已开启：允许与其他音乐同时播放' : '已关闭：将独占音频焦点', success: true);
+                      }
+                    },
+                  ),
+                  _divider(),
+                  _ActionRow(
                     icon: Icons.compare_arrows_rounded,
                     color: AppColors.blue,
                     title: '与其他音乐同时播放时',
-                    subtitle: '${settings.interruptionPolicy.label} · ${settings.interruptionPolicy.description}',
+                    subtitle: settings.allowPlayWithOtherMusic
+                        ? '当前已允许同时播放，下方冲突策略暂不生效'
+                        : '${settings.interruptionPolicy.label} · ${settings.interruptionPolicy.description}',
                     onTap: () => _pickInterruptionPolicy(context, settings),
                   ),
                   _divider(),
@@ -365,7 +405,7 @@ class SettingsScreen extends StatelessWidget {
                 // ------------------------------------------------- About
                 _groupTitle('关于'),
                 _group([
-                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.0.0'),
+                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.1.0'),
                   _divider(),
                   _InfoRow(icon: Icons.memory_rounded, color: AppColors.blue, title: '脚本引擎', trailing: 'QuickJS · 本地沙箱'),
                   _divider(),
@@ -914,6 +954,87 @@ Future<void> _pickFailurePolicy(BuildContext context, SettingsController setting
         await settings.setFailurePolicy(v);
         if (context.mounted) showLuneSnack(context, '失败策略已设为「${v.label}」', success: true);
       },
+    ),
+  );
+}
+
+Future<void> _pickLoadTimeout(BuildContext context, SettingsController settings) async {
+  const presets = [10, 15, 20, 30, 45, 60, 90, 120];
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withOpacity(0.32),
+    constraints: const BoxConstraints(maxWidth: 520),
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(26), boxShadow: AppShadows.floating),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(color: AppColors.fillStrong, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            Text('等待加载秒数', style: AppText.h3.copyWith(fontSize: 17)),
+            const SizedBox(height: 3),
+            Text(
+              '解析外部音乐源时最多等待的时间，超时会明确提示并支持重试（$kMinLoadTimeoutSeconds–$kMaxLoadTimeoutSeconds 秒）',
+              style: AppText.caption.copyWith(height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final sec in presets)
+                  FilterPill(
+                    label: '$sec 秒',
+                    selected: settings.loadTimeoutSeconds == sec,
+                    onTap: () async {
+                      await settings.setLoadTimeoutSeconds(sec);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (context.mounted) showLuneSnack(context, '等待加载时间已设为 $sec 秒', success: true);
+                    },
+                  ),
+                FilterPill(
+                  label: '自定义…',
+                  icon: Icons.edit_outlined,
+                  selected: !presets.contains(settings.loadTimeoutSeconds),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    final input = await showTextInputDialog(
+                      context,
+                      title: '自定义等待加载秒数',
+                      message: '可设置 $kMinLoadTimeoutSeconds – $kMaxLoadTimeoutSeconds 秒之间的整数',
+                      hint: '例如 30',
+                      initialValue: '${settings.loadTimeoutSeconds}',
+                      confirmLabel: '保存',
+                    );
+                    if (input == null) return;
+                    final parsed = int.tryParse(input.trim());
+                    if (parsed == null || parsed < kMinLoadTimeoutSeconds || parsed > kMaxLoadTimeoutSeconds) {
+                      if (context.mounted) {
+                        showLuneSnack(context, '请输入 $kMinLoadTimeoutSeconds – $kMaxLoadTimeoutSeconds 之间的整数秒数', error: true);
+                      }
+                      return;
+                    }
+                    await settings.setLoadTimeoutSeconds(parsed);
+                    if (context.mounted) showLuneSnack(context, '等待加载时间已设为 $parsed 秒', success: true);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

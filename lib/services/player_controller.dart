@@ -91,6 +91,9 @@ class PlayerController extends ChangeNotifier {
   /// than one completed/paused transition when pause()+seek() follow a
   /// completion, which previously let the second event fall through to next()).
   bool _completionHandled = false;
+  DateTime? _loadingStartedAt;
+  bool _timeoutRetryInFlight = false;
+  bool _lastAllowOther = false;
 
   // Wired by the app after all controllers are constructed.
   Future<ResolvedAudio> Function(Track track)? resolver;
@@ -133,6 +136,12 @@ class PlayerController extends ChangeNotifier {
   Duration get duration => _duration > Duration.zero ? _duration : (_current?.duration ?? Duration.zero);
   bool get isPlaying => _isPlaying;
   bool get isLoading => _isLoading;
+  /// When the current load started, so the UI can show live wait time.
+  DateTime? get loadingStartedAt => _loadingStartedAt;
+  /// Whether the in-flight load is the automatic retry after a timeout.
+  bool get loadRetrying => _timeoutRetryInFlight;
+  /// User-configurable wait budget for resolving online sources.
+  Duration get loadTimeout => Duration(seconds: _settings?.loadTimeoutSeconds ?? kDefaultLoadTimeoutSeconds);
   String? get error => _error;
   String? get lyric => _lyric;
   String? get translation => _translation;
@@ -261,6 +270,10 @@ class PlayerController extends ChangeNotifier {
 
   void _onSettingsChanged() {
     if (_disposed) return;
+    final allowOther = _settings?.allowPlayWithOtherMusic ?? false;
+    if (allowOther != _lastAllowOther) {
+      unawaited(_reconfigureAudioFocus());
+    }
     unawaited(_applyEqualizer());
   }
 
@@ -276,8 +289,24 @@ class PlayerController extends ChangeNotifier {
   Future<void> _configureAudioSession() async {
     try {
       final session = await AudioSession.instance;
-      await session.configure(const AudioSessionConfiguration.music());
+      final allowOther = _settings?.allowPlayWithOtherMusic ?? false;
+      _lastAllowOther = allowOther;
+      // 关闭「允许同时播放」时请求独占音频焦点（gain），其它音乐会被暂停；
+      // 开启时改用 gainTransientMayDuck 并忽略外部打断，实现同时出声。
+      const base = AudioSessionConfiguration.music();
+      await session.configure(AudioSessionConfiguration(
+        avAudioSessionCategory: base.avAudioSessionCategory,
+        avAudioSessionCategoryOptions: base.avAudioSessionCategoryOptions,
+        avAudioSessionMode: base.avAudioSessionMode,
+        avAudioSessionRouteSharingPolicy: base.avAudioSessionRouteSharingPolicy,
+        avAudioSessionSetActiveOptions: base.avAudioSessionSetActiveOptions,
+        androidAudioAttributes: base.androidAudioAttributes,
+        androidAudioFocusGainType: allowOther ? AndroidAudioFocusGainType.gainTransientMayDuck : AndroidAudioFocusGainType.gain,
+        androidWillPauseWhenDucked: base.androidWillPauseWhenDucked,
+      ));
+      await _interruptionSub?.cancel();
       _interruptionSub = session.interruptionEventStream.listen(_onInterruptionEvent);
+      await _noisySub?.cancel();
       _noisySub = session.becomingNoisyEventStream.listen((_) {
         if (_isPlaying) unawaited(_player.pause());
       });
@@ -286,8 +315,23 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> _reconfigureAudioFocus() async {
+    await _configureAudioSession();
+    if (_isPlaying) {
+      try {
+        final session = await AudioSession.instance;
+        await session.setActive(true);
+      } catch (_) {}
+    }
+  }
+
   void _onInterruptionEvent(AudioInterruptionEvent event) {
     if (_disposed || !handleAudioInterruptions) return;
+    final allowOther = _settings?.allowPlayWithOtherMusic ?? false;
+    if (allowOther) {
+      // 允许与其他音乐同时播放：不暂停、不压低音量，让两边的声音共存。
+      return;
+    }
     final policy = _settings?.interruptionPolicy ?? InterruptionPolicy.pauseAndResume;
     if (event.begin) {
       final action = interruptionActionFor(
@@ -295,6 +339,7 @@ class PlayerController extends ChangeNotifier {
         begin: true,
         wasPlaying: _isPlaying,
         pausedBySystem: false,
+        allowOtherMusic: allowOther,
       );
       if (action == InterruptionAction.pause) {
         _pausedByInterruption = _isPlaying;
@@ -316,6 +361,7 @@ class PlayerController extends ChangeNotifier {
           begin: false,
           wasPlaying: true,
           pausedBySystem: true,
+          allowOtherMusic: allowOther,
         );
         if (action == InterruptionAction.resume && _current != null) {
           unawaited(_player.play());
@@ -383,6 +429,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> setEqualizerEnabled(bool enabled) async {
     await _settings?.setEqEnabled(enabled);
+    notifyListeners();
     await _applyEqualizer();
   }
 
@@ -626,12 +673,14 @@ class PlayerController extends ChangeNotifier {
     _schedulePersist();
   }
 
-  Future<void> _loadCurrent({bool autoPlay = true}) async {
+  Future<void> _loadCurrent({bool autoPlay = true, bool timeoutRetry = false}) async {
     final track = _current;
     if (track == null) return;
     _completionHandled = false;
     _isLoading = true;
     _error = null;
+    _loadingStartedAt = DateTime.now();
+    _timeoutRetryInFlight = timeoutRetry;
     _lyricLoading = true;
     _resolved = null;
     _lyric = _fallbackLyric(track);
@@ -658,7 +707,8 @@ class PlayerController extends ChangeNotifier {
         } else {
           final fn = resolver;
           if (fn == null) throw '未配置在线音源解析器';
-          audio = await fn(track);
+          // Overall wait budget: the user-configurable loading timeout.
+          audio = await fn(track).timeout(loadTimeout);
         }
       }
       if (audio.assetPath != null) {
@@ -679,6 +729,8 @@ class PlayerController extends ChangeNotifier {
       _resolved = audio;
       _sourceLoaded = true;
       _isLoading = false;
+      _loadingStartedAt = null;
+      _timeoutRetryInFlight = false;
       _consecutiveErrors = 0;
       _errorSkipScheduled = false;
       _duration = _player.duration ?? _duration;
@@ -701,13 +753,38 @@ class PlayerController extends ChangeNotifier {
       _schedulePersist();
       unawaited(_loadLyricAndArtwork(track, audio));
     } catch (e) {
+      final timedOut = _isTimeoutError(e);
+      final budget = loadTimeout.inSeconds;
+      // Auto-retry once on timeout when enabled: a second resolve often
+      // recovers when the previous attempt hit a slow source.
+      if (timedOut && !timeoutRetry && (_settings?.autoRetryOnTimeout ?? true) && !_disposed && _current?.id == track.id) {
+        _isLoading = true;
+        _timeoutRetryInFlight = true;
+        _error = null;
+        _loadingStartedAt = DateTime.now();
+        notifyListeners();
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (_disposed || _current?.id != track.id) return;
+        await _loadCurrent(autoPlay: autoPlay, timeoutRetry: true);
+        return;
+      }
       _isLoading = false;
+      _loadingStartedAt = null;
+      _timeoutRetryInFlight = false;
       _sourceLoaded = false;
-      _error = _friendlyError(e);
+      _error = timedOut
+          ? '加载超时（等待 $budget 秒未拿到可用音源${timeoutRetry ? '，已自动重试 1 次仍失败' : ''}）。可点击「重试一次」，或在「设置 → 播放 → 等待加载秒数」调大等待时间'
+          : _friendlyError(e);
       _lyricLoading = false;
       notifyListeners();
       _handlePlayFailure();
     }
+  }
+
+  bool _isTimeoutError(Object e) {
+    if (e is TimeoutException) return true;
+    final msg = e.toString();
+    return msg.contains('超时') || msg.contains('TimeoutException') || msg.contains('Timeout');
   }
 
   String _friendlyError(Object e) {

@@ -196,12 +196,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             children: [
               Text(immersive ? '沉浸式播放' : '正在播放', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.inkSoft, letterSpacing: 0.4)),
               const SizedBox(height: 1),
-              Text(
-                player.error != null ? '播放遇到问题' : (track.isLocal ? '本地音乐 · Lune' : track.sourceLabel),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.caption.copyWith(fontSize: 11, color: player.error != null ? Color(0xFFD93A3F) : AppColors.sub),
-              ),
+              if (player.isLoading)
+                _LoadingStatusText(player: player, local: track.isLocal)
+              else
+                Text(
+                  player.error != null ? '播放遇到问题' : (track.isLocal ? '本地音乐 · Lune' : track.sourceLabel),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.caption.copyWith(fontSize: 11, color: player.error != null ? Color(0xFFD93A3F) : AppColors.sub),
+                ),
             ],
           ),
         ),
@@ -919,6 +922,58 @@ class _PlayPauseButton extends StatelessWidget {
             ? Padding(padding: EdgeInsets.all(size * 0.3), child: const CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
             : Icon(isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: size * 0.56),
       ),
+    );
+  }
+}
+
+/// Live waiting indicator shown while a track is loading: elapsed seconds
+/// against the configured timeout budget, and an explicit hint while the
+/// automatic retry after a timeout is running.
+class _LoadingStatusText extends StatefulWidget {
+  final PlayerController player;
+  final bool local;
+  const _LoadingStatusText({required this.player, required this.local});
+
+  @override
+  State<_LoadingStatusText> createState() => _LoadingStatusTextState();
+}
+
+class _LoadingStatusTextState extends State<_LoadingStatusText> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.player;
+    final budget = p.loadTimeout.inSeconds;
+    final started = p.loadingStartedAt;
+    final elapsed = started == null ? 0 : DateTime.now().difference(started).inSeconds;
+    final String text;
+    if (p.loadRetrying) {
+      text = '加载超时，正在自动重试… ${elapsed.clamp(0, 99)}s';
+    } else if (widget.local) {
+      text = '正在加载本地音乐…';
+    } else {
+      text = '正在加载音源… ${elapsed.clamp(0, budget)}s / 最多等待 $budget 秒';
+    }
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppText.caption.copyWith(fontSize: 11, color: AppColors.accentDeep, fontWeight: FontWeight.w600),
     );
   }
 }

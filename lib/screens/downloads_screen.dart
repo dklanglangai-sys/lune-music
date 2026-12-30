@@ -17,8 +17,12 @@ class DownloadsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<DownloadController>();
     final tasks = controller.tasks;
-    final active = tasks.where((t) => t.isActive).toList();
-    final finishedCount = tasks.length - active.length;
+    final unfinished = tasks.where((t) => t.isUnfinished).toList();
+    final failed = tasks
+        .where((t) => !t.isUnfinished && (t.status == DownloadStatus.failed || t.status == DownloadStatus.canceled))
+        .toList();
+    final completed = tasks.where((t) => t.status == DownloadStatus.completed).toList();
+    final finishedCount = failed.length + completed.length;
     final padding = pagePadding(context);
 
     return Scaffold(
@@ -47,18 +51,40 @@ class DownloadsScreen extends StatelessWidget {
                 const SizedBox(height: 18),
                 _directoryCard(context, controller),
                 const SizedBox(height: 20),
-                if (active.isNotEmpty) ...[
-                  SectionHeader(title: '正在下载', subtitle: '${active.length} 个任务进行中', padding: const EdgeInsets.only(bottom: 10)),
-                  ...active.map((t) => Padding(padding: const EdgeInsets.only(bottom: 10), child: DownloadTaskCard(task: t, controller: controller))),
+                if (unfinished.isNotEmpty) ...[
+                  SectionHeader(
+                    title: '进行中',
+                    subtitle: '${unfinished.length} 个任务 · 最多同时下载 ${DownloadController.maxConcurrent} 个，其余自动排队',
+                    padding: const EdgeInsets.only(bottom: 10),
+                  ),
+                  ...unfinished.map((t) => Padding(padding: const EdgeInsets.only(bottom: 10), child: DownloadTaskCard(task: t, controller: controller))),
+                  const SizedBox(height: 8),
                 ] else
                   SoftCard(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: EmptyState(
                       icon: Icons.download_for_offline_outlined,
                       title: '当前没有进行中的下载',
-                      message: '在歌曲右侧「⋯」菜单或播放页点击下载按钮，即可把喜欢的在线歌曲和歌词一起保存。',
+                      message: '在歌曲右侧「⋯」菜单或播放页点击下载按钮，即可把喜欢的在线歌曲和歌词一起保存，进度、速度和状态都会实时显示在这里。',
                     ),
                   ),
+                if (failed.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  SectionHeader(title: '失败 / 已取消', subtitle: '${failed.length} 个任务，可重试或删除记录', padding: const EdgeInsets.only(bottom: 10)),
+                  ...failed.map((t) => Padding(padding: const EdgeInsets.only(bottom: 10), child: DownloadTaskCard(task: t, controller: controller))),
+                ],
+                if (completed.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  SectionHeader(title: '已完成', subtitle: '${completed.length} 个任务已保存到本地', padding: const EdgeInsets.only(bottom: 10)),
+                  ...completed.take(8).map((t) => Padding(padding: const EdgeInsets.only(bottom: 10), child: DownloadTaskCard(task: t, controller: controller))),
+                  if (completed.length > 8)
+                    Center(
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadHistoryScreen())),
+                        child: Text('查看全部 ${completed.length} 条下载记录', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.accentDeep)),
+                      ),
+                    ),
+                ],
                 const SizedBox(height: 18),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,7 +93,7 @@ class DownloadsScreen extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '下载音乐时会同时获取并保存同名 .lrc 歌词文件；下载完成的歌曲无论来自哪个音源，都会归入本地音乐。每次只尝试一次，失败后不会自动重试。',
+                        '下载时会实时显示进度、速度与已下载 / 总大小，支持暂停、继续、重试与取消；完成后会同时保存同名 .lrc 歌词并归入本地音乐。每次任务只尝试一次，失败后不会在后台自动重试。',
                         style: AppText.caption.copyWith(height: 1.5, color: AppColors.sub),
                       ),
                     ),

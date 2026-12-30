@@ -49,6 +49,13 @@ Future<void> main() async {
 
   final sources = SourceController(storage);
   await sources.init();
+  // Keep the resolver timeout in sync with the user's「等待加载秒数」setting.
+  void syncResolveTimeout() {
+    sources.resolveTimeout = Duration(seconds: settings.loadTimeoutSeconds);
+  }
+
+  syncResolveTimeout();
+  settings.addListener(syncResolveTimeout);
 
   final cache = CacheManager(settings: settings, storage: storage);
   await cache.init();
