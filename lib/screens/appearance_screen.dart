@@ -105,7 +105,7 @@ class AppearanceScreen extends StatelessWidget {
                 _groupTitle('主题色'),
                 _group([
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -225,7 +225,12 @@ class AppearanceScreen extends StatelessWidget {
   Widget _group(List<Widget> children) => SoftCard(
         padding: const EdgeInsets.symmetric(vertical: 4),
         radius: 20,
-        child: Column(children: children),
+        // 撑满容器宽度：所有分组卡片（主题模式 / 主题色 / 自定义主题…）保持
+        // 与上方预览卡一致的宽度、边距与圆角。
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(children: children),
+        ),
       );
 
   Widget _divider() => Padding(

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'models/source.dart';
 import 'widgets/common.dart';
 import 'services/cache_manager.dart';
 import 'services/database_service.dart';
@@ -65,6 +67,26 @@ Future<void> main() async {
   final player = PlayerController(storage, settings: settings, stats: stats);
   player.cache = cache;
   player.resolver = (track) async => (await sources.resolveTrack(track)).audio;
+  // 播放歌单 / 队列里的在线歌曲时，优先使用本地已下载或曲库里的同一首歌，
+  // 找不到本地文件才去请求外部音源。
+  player.localFallback = (track) {
+    if (track.isLocal) return null;
+    for (final local in library.localTracks) {
+      final path = local.filePath;
+      if (path == null || path.isEmpty) continue;
+      if (!DownloadController.sameSongLoose(local, track)) continue;
+      if (!File(path).existsSync()) continue;
+      return ResolvedAudio(
+        url: Uri.file(path).toString(),
+        lyric: local.lyric,
+        translation: local.translation,
+        artworkUrl: local.artworkUrl,
+        quality: 'local',
+        resolvedBy: '本地下载优先',
+      );
+    }
+    return null;
+  };
   player.lyricFetcher = (track, audio) => sources.fetchLyric(track, audio: audio);
   player.artworkFetcher = sources.fetchArtwork;
   player.isBlacklisted = library.isBlacklisted;

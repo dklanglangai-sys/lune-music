@@ -98,6 +98,10 @@ class PlayerController extends ChangeNotifier {
   // Wired by the app after all controllers are constructed.
   Future<ResolvedAudio> Function(Track track)? resolver;
 
+  /// 本地优先解析：在线歌曲如果已经下载到本地（或曲库里有同一首歌的本地文件），
+  /// 优先返回该本地文件，避免再去请求外部音乐源。
+  ResolvedAudio? Function(Track track)? localFallback;
+
   /// Returns true when [track] is on the user's blacklist. Blacklisted tracks
   /// are never added to the queue automatically.
   bool Function(Track track)? isBlacklisted;
@@ -699,16 +703,28 @@ class PlayerController extends ChangeNotifier {
           throw '本地文件路径缺失';
         }
       } else {
-        // Replaying an online track: prefer the cached file so it doesn't
-        // re-download.
-        final cached = cache?.cachedFileFor(track.id);
-        if (cached != null && cached.existsSync()) {
-          audio = ResolvedAudio(url: Uri.file(cached.path).toString());
+        // 本地优先：已下载 / 曲库中存在的同一首歌直接播放本地文件，
+        // 不再请求外部音源（歌单、队列中的在线条目同样生效）。
+        ResolvedAudio? local;
+        try {
+          local = localFallback?.call(track);
+        } catch (_) {
+          local = null;
+        }
+        if (local != null && local.isPlayable) {
+          audio = local;
         } else {
-          final fn = resolver;
-          if (fn == null) throw '未配置在线音源解析器';
-          // Overall wait budget: the user-configurable loading timeout.
-          audio = await fn(track).timeout(loadTimeout);
+          // Replaying an online track: prefer the cached file so it doesn't
+          // re-download.
+          final cached = cache?.cachedFileFor(track.id);
+          if (cached != null && cached.existsSync()) {
+            audio = ResolvedAudio(url: Uri.file(cached.path).toString());
+          } else {
+            final fn = resolver;
+            if (fn == null) throw '未配置在线音源解析器';
+            // Overall wait budget: the user-configurable loading timeout.
+            audio = await fn(track).timeout(loadTimeout);
+          }
         }
       }
       if (audio.assetPath != null) {

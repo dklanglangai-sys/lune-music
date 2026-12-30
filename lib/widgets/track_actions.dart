@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/playlist.dart';
 import '../models/track.dart';
+import '../services/download_controller.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import '../services/queue_duplicate_policy.dart';
@@ -24,6 +25,8 @@ Future<void> showTrackActions(
   final library = context.read<LibraryController>();
   final player = context.read<PlayerController>();
   final isFav = library.isFavorite(track.id);
+  final download = context.read<DownloadController>();
+  final downloaded = download.isDownloaded(track, library);
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -115,11 +118,25 @@ Future<void> showTrackActions(
                   },
                   color: isFav ? AppColors.accent : null,
                 ),
-                item(
-                  track.isLocal ? Icons.file_copy_rounded : Icons.download_rounded,
-                  track.isLocal ? '导出到文件夹…' : '下载到本地…',
-                  () => showDownloadDialog(context, track),
-                ),
+                if (track.isLocal)
+                  item(
+                    Icons.file_copy_rounded,
+                    '导出到文件夹…',
+                    () => showDownloadDialog(context, track),
+                  )
+                else if (downloaded)
+                  item(
+                    Icons.check_circle_rounded,
+                    '已下载到本地',
+                    () => showLuneSnack(context, '「${track.title}」已下载到本地，播放时会优先使用本地文件', success: true, icon: Icons.download_done_rounded),
+                    color: AppColors.green,
+                  )
+                else
+                  item(
+                    Icons.download_rounded,
+                    '下载到本地…',
+                    () => showDownloadDialog(context, track),
+                  ),
                 if (playlistId == null)
                   item(Icons.playlist_add_check_circle_outlined, '添加到歌单…', () {
                     showPlaylistPicker(context, track);

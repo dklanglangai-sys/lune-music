@@ -294,10 +294,35 @@ class DownloadController extends ChangeNotifier {
   static bool sameSong(Track a, Track b) {
     if (a.id == b.id) return true;
     if (a.isLocal != b.isLocal) return false;
+    return sameSongLoose(a, b);
+  }
+
+  /// Title + artist match regardless of origin (used to match an online track
+  /// against its downloaded local copy).
+  static bool sameSongLoose(Track a, Track b) {
     final ta = a.title.trim().toLowerCase();
     final tb = b.title.trim().toLowerCase();
     if (ta.isEmpty || ta != tb) return false;
     return a.displayArtist.trim().toLowerCase() == b.displayArtist.trim().toLowerCase();
+  }
+
+  /// Whether [track] already has a usable local copy: a completed download
+  /// task whose file still exists, or a matching song in the local library.
+  bool isDownloaded(Track track, [LibraryController? lib]) {
+    if (track.isLocal) return false;
+    for (final t in _tasks) {
+      if (t.status == DownloadStatus.completed && sameSong(t.track, track)) {
+        final path = t.filePath;
+        if (path != null && File(path).existsSync()) return true;
+      }
+    }
+    final libraryRef = lib ?? library;
+    for (final local in libraryRef.localTracks) {
+      final path = local.filePath;
+      if (path == null || path.isEmpty) continue;
+      if (sameSongLoose(local, track) && File(path).existsSync()) return true;
+    }
+    return false;
   }
 
   DownloadTask? _taskForSameSong(Track track) {

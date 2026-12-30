@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../models/app_settings.dart';
 import '../models/track.dart';
+import '../services/download_controller.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import '../services/settings_controller.dart';
@@ -488,28 +489,28 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 
   Widget _buildCompactPlayerPage(BuildContext context, PlayerController player, Track track, BoxConstraints constraints, double horizontal) {
-    // 参考设计：居中封面（带光环装饰）+ 歌名 / 歌手 + 歌词预览 + 四个圆形操作按钮
-    // + 进度条 + 播放控制，整页适配剩余高度，不出现大片空白。
+    // 参考设计：顶栏下方紧接居中封面（带光环装饰），随后是歌名 / 歌手 / 歌词预览、
+    // 四个圆形操作按钮，底部固定进度条与播放控制。整组内容从上方开始排布，
+    // 多余空间留在操作按钮与进度条之间，避免整页内容偏下。
     return LayoutBuilder(builder: (context, box) {
       final emotionOn = context.select<SettingsController, bool>((s) => s.emotionVisualizerEnabled);
-      final widthLimit = constraints.maxWidth - horizontal * 2 - 56;
-      final reserve = 322.0 +
+      final widthLimit = constraints.maxWidth - horizontal * 2 - 48;
+      final reserve = 352.0 +
           (player.error != null ? 138.0 : 0.0) +
-          (emotionOn ? 44.0 : 0.0);
-      final artSize = (box.maxHeight - reserve).clamp(140.0, widthLimit.clamp(150.0, 310.0));
+          (emotionOn ? 44.0 : 0.0) +
+          (player.isLoading ? 22.0 : 0.0);
+      final artSize = (box.maxHeight - reserve).clamp(126.0, widthLimit.clamp(140.0, 292.0));
       return Padding(
-        padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 10),
+        padding: EdgeInsets.fromLTRB(horizontal, 2, horizontal, 8),
         child: Column(
           children: [
-            Expanded(
-              child: Center(
-                child: _coverShowcase(track, player, artSize),
-              ),
-            ),
+            const SizedBox(height: 2),
+            _coverShowcase(track, player, artSize),
+            const SizedBox(height: 10),
             _coverInfo(context, player, track),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             _playerActionRow(context, player, track),
-            const SizedBox(height: 8),
+            const Spacer(),
             _Scrubber(player: player),
             const SizedBox(height: 2),
             _controls(context, player, large: false),
@@ -527,35 +528,35 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Widget _coverShowcase(Track track, PlayerController player, double artSize) {
     final accent = AppColors.accent;
     return SizedBox(
-      width: artSize + 86,
-      height: artSize + 74,
+      width: artSize + 64,
+      height: artSize + 44,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Container(
-            width: artSize + 70,
-            height: artSize + 70,
+            width: artSize + 44,
+            height: artSize + 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: accent.withOpacity(0.16), width: 1.4),
+              border: Border.all(color: accent.withOpacity(0.18), width: 1.4),
             ),
           ),
           Container(
-            width: artSize + 34,
-            height: artSize + 34,
+            width: artSize + 22,
+            height: artSize + 22,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: accent.withOpacity(0.07),
             ),
           ),
           Positioned(
-            top: 8,
-            right: 10,
-            child: _sparkleDot(8, accent.withOpacity(0.35)),
+            top: 2,
+            right: 4,
+            child: _sparkleDot(7, accent.withOpacity(0.35)),
           ),
           Positioned(
-            bottom: 14,
-            left: 6,
+            bottom: 6,
+            left: 2,
             child: _sparkleDot(5, AppColors.accentWarm.withOpacity(0.45)),
           ),
           _CoverSwipeArea(
@@ -628,11 +629,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _FavoriteActionCircle(track: track),
-        _ActionCircle(
-          icon: Icons.download_rounded,
-          label: '下载',
-          onTap: () => showDownloadDialog(context, track),
-        ),
+        _DownloadActionCircle(track: track),
         _ActionCircle(
           icon: Icons.queue_music_rounded,
           label: '队列',
@@ -1405,4 +1402,54 @@ class _WaveBackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WaveBackdropPainter oldDelegate) => false;
+}
+
+/// 自订阅下载状态的下载按钮：下载完成后切换为「已下载」图标与文案，
+/// 下载进行中显示进度样式，点击仍会先经过去重提示。
+class _DownloadActionCircle extends StatelessWidget {
+  final Track track;
+  const _DownloadActionCircle({required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    final download = context.watch<DownloadController>();
+    final library = context.watch<LibraryController>();
+    if (track.isLocal) {
+      return _ActionCircle(
+        icon: Icons.file_copy_rounded,
+        label: '导出',
+        onTap: () => showDownloadDialog(context, track),
+      );
+    }
+    final downloaded = download.isDownloaded(track, library);
+    if (downloaded) {
+      return _ActionCircle(
+        icon: Icons.check_circle_rounded,
+        label: '已下载',
+        active: true,
+        activeColor: AppColors.green,
+        onTap: () => showLuneSnack(
+          context,
+          '「${track.title}」已下载到本地，播放时会优先使用本地文件',
+          success: true,
+          icon: Icons.download_done_rounded,
+        ),
+      );
+    }
+    final active = download.tasks.any((t) => t.isUnfinished && DownloadController.sameSong(t.track, track));
+    if (active) {
+      return _ActionCircle(
+        icon: Icons.downloading_rounded,
+        label: '下载中',
+        active: true,
+        activeColor: AppColors.accent,
+        onTap: () => showDownloadDialog(context, track),
+      );
+    }
+    return _ActionCircle(
+      icon: Icons.download_rounded,
+      label: '下载',
+      onTap: () => showDownloadDialog(context, track),
+    );
+  }
 }
