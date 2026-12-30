@@ -68,6 +68,12 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk dist/lune-music-release.apk
           ls -lh dist/lune-music-release.apk
 
+      - name: Verify APK signing certificate
+        # 应固定为 B1:85:70:...:97:32（仓库内 android/app/lune-release.keystore），与本地包一致才能覆盖安装
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --print-certs dist/lune-music-release.apk | head -3
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

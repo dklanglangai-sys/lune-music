@@ -1,0 +1,3 @@
+# 二进制文件不做换行符转换，避免签名文件被破坏
+*.keystore binary
+*.jks binary
