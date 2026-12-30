@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
@@ -428,8 +429,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 0),
-          child: _compactTopBar(context, player, track),
+          padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 0),
+          child: KeyedSubtree(key: const ValueKey('np-topbar'), child: _compactTopBar(context, player, track)),
         ),
         Expanded(
           child: PageView(
@@ -489,35 +490,57 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 
   Widget _buildCompactPlayerPage(BuildContext context, PlayerController player, Track track, BoxConstraints constraints, double horizontal) {
-    // 参考设计：顶栏下方紧接居中封面（带光环装饰），随后是歌名 / 歌手 / 歌词预览、
-    // 四个圆形操作按钮，底部固定进度条与播放控制。整组内容从上方开始排布，
-    // 多余空间留在操作按钮与进度条之间，避免整页内容偏下。
+    // 参考图（360×780）比例：顶栏 → 封面 → 歌名/歌手/歌词 → 操作按钮 → 进度条 → 播放控制。
+    // 以可用高度为基准等比计算封面大小与各段间距，剩余空间按 3:2:4 分给
+    // 「操作按钮→进度条」「进度条→播放控制」「播放控制→底部」三段。
+    // 这样封面不会顶在顶栏下方（偏高），底部控制也不会被 Spacer 推到底部（整体下垂），
+    // 各段间距在任何屏幕高度下都保持与参考图一致的比例。
     return LayoutBuilder(builder: (context, box) {
       final emotionOn = context.select<SettingsController, bool>((s) => s.emotionVisualizerEnabled);
+      final h = box.maxHeight;
       final widthLimit = constraints.maxWidth - horizontal * 2 - 48;
-      final reserve = 352.0 +
-          (player.error != null ? 138.0 : 0.0) +
-          (emotionOn ? 44.0 : 0.0) +
-          (player.isLoading ? 22.0 : 0.0);
-      final artSize = (box.maxHeight - reserve).clamp(126.0, widthLimit.clamp(140.0, 292.0));
+      final extras = (player.error != null ? 138.0 : 0.0) + (emotionOn ? 44.0 : 0.0) + (player.isLoading ? 22.0 : 0.0);
+      final s = (h / 660.0).clamp(0.78, 1.12);
+      final gapTop = 24.0 * s;
+      final gapCoverInfo = 12.0 * s;
+      final gapInfoActions = 22.0 * s;
+      final minGapActionsScrubber = 14.0 * s;
+      final gapScrubberControls = 8.0 * s;
+      final bottomMin = 10.0 * s;
+      // 固定部分高度估算（不含封面本体）：光环上下各 22、信息区 88、操作按钮 74、
+      // 进度条 62、播放控制 58，加上各段最小间距与上下内边距。
+      const infoH = 94.0;
+      const actionsH = 74.0;
+      const scrubberH = 62.0;
+      const controlsH = 58.0;
+      const verticalPad = 10.0;
+      const ringH = 44.0;
+      final fixedWithoutArt = verticalPad + gapTop + ringH + gapCoverInfo + infoH + extras + gapInfoActions + actionsH + minGapActionsScrubber + scrubberH + gapScrubberControls + controlsH + bottomMin;
+      final ideal = math.min(widthLimit, h * 0.31);
+      final maxByHeight = h - fixedWithoutArt;
+      final artSize = math.max(92.0, math.min(ideal, maxByHeight)).clamp(92.0, widthLimit.clamp(140.0, 292.0)).toDouble();
       return Padding(
         padding: EdgeInsets.fromLTRB(horizontal, 2, horizontal, 8),
         child: Column(
           children: [
-            const SizedBox(height: 2),
-            _coverShowcase(track, player, artSize),
-            const SizedBox(height: 10),
+            SizedBox(height: gapTop),
+            KeyedSubtree(key: const ValueKey('np-cover'), child: _coverShowcase(track, player, artSize)),
+            SizedBox(height: gapCoverInfo),
             _coverInfo(context, player, track),
-            const SizedBox(height: 14),
-            _playerActionRow(context, player, track),
-            const Spacer(),
-            _Scrubber(player: player),
-            const SizedBox(height: 2),
-            _controls(context, player, large: false),
+            SizedBox(height: gapInfoActions),
+            KeyedSubtree(key: const ValueKey('np-actions'), child: _playerActionRow(context, player, track)),
+            SizedBox(height: minGapActionsScrubber),
+            const Spacer(flex: 2),
+            KeyedSubtree(key: const ValueKey('np-scrubber'), child: _Scrubber(player: player)),
+            SizedBox(height: gapScrubberControls),
+            const Spacer(flex: 2),
+            KeyedSubtree(key: const ValueKey('np-controls'), child: _controls(context, player, large: false)),
             if (emotionOn) ...[
               const SizedBox(height: 8),
               EmotionVisualizer(playing: player.isPlaying, height: 26),
             ],
+            SizedBox(height: bottomMin),
+            const Spacer(flex: 5),
           ],
         ),
       );
@@ -586,7 +609,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           textAlign: TextAlign.center,
           style: AppText.h1.copyWith(fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: -0.5),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -612,7 +635,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             ],
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         _CurrentLyricPreview(player: player, fallback: track.displayAlbum),
         if (player.isLoading) ...[
           const SizedBox(height: 4),

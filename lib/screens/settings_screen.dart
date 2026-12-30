@@ -28,6 +28,7 @@ import 'downloads_screen.dart';
 import 'equalizer_screen.dart';
 import 'error_log_screen.dart';
 import 'listen_together_screen.dart';
+import 'mini_player_settings_screen.dart';
 import 'lyric_animation_screen.dart';
 import 'share_center_screen.dart';
 
@@ -87,9 +88,12 @@ class SettingsScreen extends StatelessWidget {
                   _ActionRow(
                     icon: Icons.play_circle_outline_rounded,
                     color: AppColors.blue,
-                    title: '迷你播放器样式',
-                    subtitle: '${settings.miniPlayerStyle.label} · ${settings.miniPlayerStyle.description}',
-                    onTap: () => _pickMiniPlayerStyle(context, settings),
+                    title: '迷你播放器',
+                    subtitle:
+                        '${settings.miniPlayerStyle.label} · 控件 ${(settings.miniPlayerControlScale * 100).round()}% · 点击进入二级页面实时预览与调节样式和控件大小',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const MiniPlayerSettingsScreen()),
+                    ),
                   ),
                 ]),
                 const SizedBox(height: 24),
@@ -952,37 +956,6 @@ Future<void> _pickInterruptionPolicy(BuildContext context, SettingsController se
       onSelected: (v) async {
         await settings.setInterruptionPolicy(v);
         if (context.mounted) showLuneSnack(context, '音频冲突策略已设为「${v.label}」', success: true);
-      },
-    ),
-  );
-}
-
-Future<void> _pickMiniPlayerStyle(BuildContext context, SettingsController settings) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withOpacity(0.32),
-    constraints: const BoxConstraints(maxWidth: 520),
-    builder: (_) => _OptionSheet<MiniPlayerStyle>(
-      title: '迷你播放器样式',
-      subtitle: '所有样式都保留队列、上一首、播放/暂停、下一首与进度条',
-      selected: settings.miniPlayerStyle,
-      options: MiniPlayerStyle.values
-          .map((s) => (
-                value: s,
-                title: s.label,
-                subtitle: s.description,
-                icon: switch (s) {
-                  MiniPlayerStyle.classic => Icons.view_agenda_outlined,
-                  MiniPlayerStyle.glass => Icons.blur_on_rounded,
-                  MiniPlayerStyle.neon => Icons.auto_awesome_rounded,
-                  MiniPlayerStyle.minimal => Icons.compress_rounded,
-                },
-              ))
-          .toList(),
-      onSelected: (v) async {
-        await settings.setMiniPlayerStyle(v);
-        if (context.mounted) showLuneSnack(context, '迷你播放器已切换为「${v.label}」', success: true);
       },
     ),
   );

@@ -63,6 +63,7 @@ class SettingsController extends ChangeNotifier {
   bool _queueDuplicateCheck = true;
   QueueDuplicatePolicy _queueDuplicatePolicy = QueueDuplicatePolicy.keepNewest;
   MiniPlayerStyle _miniPlayerStyle = MiniPlayerStyle.glass;
+  double _miniPlayerControlScale = 1.0;
   int _loadTimeoutSeconds = kDefaultLoadTimeoutSeconds;
   bool _autoRetryOnTimeout = true;
   bool _allowPlayWithOtherMusic = false;
@@ -110,6 +111,7 @@ class SettingsController extends ChangeNotifier {
   bool get queueDuplicateCheck => _queueDuplicateCheck;
   QueueDuplicatePolicy get queueDuplicatePolicy => _queueDuplicatePolicy;
   MiniPlayerStyle get miniPlayerStyle => _miniPlayerStyle;
+  double get miniPlayerControlScale => _miniPlayerControlScale;
   int get loadTimeoutSeconds => _loadTimeoutSeconds;
   bool get autoRetryOnTimeout => _autoRetryOnTimeout;
   bool get allowPlayWithOtherMusic => _allowPlayWithOtherMusic;
@@ -242,6 +244,7 @@ class SettingsController extends ChangeNotifier {
         (e) => e.name == loaded['miniPlayerStyle']?.toString(),
         orElse: () => MiniPlayerStyle.glass,
       );
+      _miniPlayerControlScale = ((loaded['miniPlayerControlScale'] as num?)?.toDouble() ?? 1.0).clamp(0.8, 1.4);
       _loadTimeoutSeconds = ((loaded['loadTimeoutSeconds'] as num?)?.toInt() ?? kDefaultLoadTimeoutSeconds)
           .clamp(kMinLoadTimeoutSeconds, kMaxLoadTimeoutSeconds);
       _autoRetryOnTimeout = loaded['autoRetryOnTimeout'] != false;
@@ -312,6 +315,7 @@ class SettingsController extends ChangeNotifier {
       'queueDuplicateCheck': _queueDuplicateCheck,
       'queueDuplicatePolicy': _queueDuplicatePolicy.name,
       'miniPlayerStyle': _miniPlayerStyle.name,
+      'miniPlayerControlScale': _miniPlayerControlScale,
       'loadTimeoutSeconds': _loadTimeoutSeconds,
       'autoRetryOnTimeout': _autoRetryOnTimeout,
       'allowPlayWithOtherMusic': _allowPlayWithOtherMusic,
@@ -648,6 +652,14 @@ class SettingsController extends ChangeNotifier {
   Future<void> setMiniPlayerStyle(MiniPlayerStyle style) async {
     if (_miniPlayerStyle == style) return;
     _miniPlayerStyle = style;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setMiniPlayerControlScale(double scale) async {
+    final clamped = double.parse(scale.clamp(0.8, 1.4).toStringAsFixed(2));
+    if ((_miniPlayerControlScale - clamped).abs() < 0.001) return;
+    _miniPlayerControlScale = clamped;
     notifyListeners();
     await _persist();
   }

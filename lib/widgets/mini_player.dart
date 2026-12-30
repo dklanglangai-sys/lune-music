@@ -26,7 +26,28 @@ class MiniPlayer extends StatelessWidget {
   /// page regardless of the app theme).
   final bool forceDark;
 
-  const MiniPlayer({super.key, required this.onOpen, this.wide = false, this.forceDark = false});
+  /// Preview overrides used by the mini player settings page: when
+  /// [previewTrack] is set the widget renders that track with static
+  /// progress/play state instead of the live player, so the preview always
+  /// shows even when nothing is playing.
+  final Track? previewTrack;
+  final double? previewProgress;
+  final bool previewPlaying;
+
+  const MiniPlayer({
+    super.key,
+    required this.onOpen,
+    this.wide = false,
+    this.forceDark = false,
+    this.previewTrack,
+    this.previewProgress,
+    this.previewPlaying = true,
+  });
+
+  bool get _isPreview => previewTrack != null;
+  double _progressOf(PlayerController player) => _isPreview ? (previewProgress ?? 0.36) : player.progress;
+  bool _loadingOf(PlayerController player) => _isPreview ? false : player.isLoading;
+  String? _errorOf(PlayerController player) => _isPreview ? null : player.error;
 
   static const _darkText = Color(0xFFF5F4FA);
   static const _darkSub = Color(0xFFA0A1B0);
@@ -49,22 +70,23 @@ class MiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerController>();
-    final track = player.current;
+    final track = previewTrack ?? player.current;
     if (track == null) return const SizedBox.shrink();
     if (wide) return _buildWide(context, player, track);
 
     final style = context.select<SettingsController, MiniPlayerStyle>((s) => s.miniPlayerStyle);
+    final scale = context.select<SettingsController, double>((s) => s.miniPlayerControlScale);
     final together = context.watch<ListenTogetherController>();
     final Widget body;
     switch (style) {
       case MiniPlayerStyle.classic:
-        body = _buildClassic(context, player, track);
+        body = _buildClassic(context, player, track, scale);
       case MiniPlayerStyle.glass:
-        body = _buildGlass(context, player, track);
+        body = _buildGlass(context, player, track, scale);
       case MiniPlayerStyle.neon:
-        body = _buildNeon(context, player, track);
+        body = _buildNeon(context, player, track, scale);
       case MiniPlayerStyle.minimal:
-        body = _buildMinimal(context, player, track);
+        body = _buildMinimal(context, player, track, scale);
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -87,16 +109,20 @@ class MiniPlayer extends StatelessWidget {
     double playSize = 36,
     double queueSize = 21,
     bool darkNeon = false,
+    double scale = 1,
   }) {
     final iconColor = darkNeon ? Colors.white : _iconColor;
     final queueColor = darkNeon ? const Color(0xFFC4B4FF) : AppColors.accent;
-    final pad = playSize < 34 ? 4.5 : 5.5;
+    final icon = iconSize * scale;
+    final play = playSize * scale;
+    final queue = queueSize * scale;
+    final pad = play < 34 ? 4.5 : 5.5;
     return [
       _QueueSwipeButton(
         onTap: () => openQueueDrawer(context),
         child: Padding(
           padding: EdgeInsets.all(pad),
-          child: Icon(Icons.queue_music_rounded, size: queueSize, color: queueColor),
+          child: Icon(Icons.queue_music_rounded, size: queue, color: queueColor),
         ),
       ),
       GestureDetector(
@@ -104,13 +130,15 @@ class MiniPlayer extends StatelessWidget {
         onTap: () => player.previous(),
         child: Padding(
           padding: EdgeInsets.all(pad),
-          child: Icon(Icons.skip_previous_rounded, size: iconSize, color: iconColor),
+          child: Icon(Icons.skip_previous_rounded, size: icon, color: iconColor),
         ),
       ),
       _PlayButton(
         player: player,
-        size: playSize,
-        iconSize: playSize * 0.62,
+        size: play,
+        iconSize: play * 0.62,
+        loading: _isPreview ? false : null,
+        playing: _isPreview ? previewPlaying : null,
         gradient: _brandGradient,
         glowColor: forceDark ? const Color(0x4D9278E8) : null,
       ),
@@ -119,7 +147,7 @@ class MiniPlayer extends StatelessWidget {
         onTap: () => player.next(),
         child: Padding(
           padding: EdgeInsets.all(pad),
-          child: Icon(Icons.skip_next_rounded, size: iconSize, color: iconColor),
+          child: Icon(Icons.skip_next_rounded, size: icon, color: iconColor),
         ),
       ),
     ];
@@ -138,15 +166,15 @@ class MiniPlayer extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(
-          player.error != null
+          _errorOf(player) != null
               ? '播放失败，点击查看'
-              : (player.isLoading ? '正在加载音源…' : track.displayArtist),
+              : (_loadingOf(player) ? '正在加载音源…' : track.displayArtist),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w500,
-            color: player.error != null ? const Color(0xFFE5484D) : (subColor ?? _subColor),
+            color: _errorOf(player) != null ? const Color(0xFFE5484D) : (subColor ?? _subColor),
             height: 1.22,
           ),
         ),
@@ -176,7 +204,7 @@ class MiniPlayer extends StatelessWidget {
   }
 
   // 1. Classic compact bottom bar (light pearl surface, thin bottom progress).
-  Widget _buildClassic(BuildContext context, PlayerController player, Track track) {
+  Widget _buildClassic(BuildContext context, PlayerController player, Track track, double scale) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onOpen,
@@ -198,11 +226,11 @@ class MiniPlayer extends StatelessWidget {
                   CoverArt(track: track, size: 46, radius: 13, shadow: !forceDark),
                   const SizedBox(width: 11),
                   Expanded(child: _titleBlock(player, track)),
-                  ..._controls(context, player),
+                  ..._controls(context, player, scale: scale),
                 ],
               ),
             ),
-            _progressTrack(progress: player.progress, height: 2, radius: 0),
+            _progressTrack(progress: _progressOf(player), height: 2, radius: 0),
           ],
         ),
       ),
@@ -210,7 +238,7 @@ class MiniPlayer extends StatelessWidget {
   }
 
   // 2. Floating glass card (white / soft lavender surface, gentle shadow).
-  Widget _buildGlass(BuildContext context, PlayerController player, Track track) {
+  Widget _buildGlass(BuildContext context, PlayerController player, Track track, double scale) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
       child: GestureDetector(
@@ -242,13 +270,13 @@ class MiniPlayer extends StatelessWidget {
                     CoverArt(track: track, size: 46, radius: 14, shadow: !forceDark),
                     const SizedBox(width: 11),
                     Expanded(child: _titleBlock(player, track)),
-                    ..._controls(context, player),
+                    ..._controls(context, player, scale: scale),
                   ],
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 9),
-                child: _progressTrack(progress: player.progress, height: 2.5, radius: 2),
+                child: _progressTrack(progress: _progressOf(player), height: 2.5, radius: 2),
               ),
             ],
           ),
@@ -258,7 +286,7 @@ class MiniPlayer extends StatelessWidget {
   }
 
   // 3. Neon immersive night card (soft moon-purple gradient, restrained glow).
-  Widget _buildNeon(BuildContext context, PlayerController player, Track track) {
+  Widget _buildNeon(BuildContext context, PlayerController player, Track track, double scale) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
       child: GestureDetector(
@@ -305,7 +333,7 @@ class MiniPlayer extends StatelessWidget {
                         fontSize: 14.5,
                       ),
                     ),
-                    ..._controls(context, player, darkNeon: true),
+                    ..._controls(context, player, darkNeon: true, scale: scale),
                   ],
                 ),
               ),
@@ -321,7 +349,7 @@ class MiniPlayer extends StatelessWidget {
                         const ColoredBox(color: Color(0x1FFFFFFF)),
                         FractionallySizedBox(
                           alignment: Alignment.centerLeft,
-                          widthFactor: player.progress.clamp(0.0, 1.0),
+                          widthFactor: _progressOf(player).clamp(0.0, 1.0),
                           child: const DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(colors: [_cyan, _blue, _purple]),
@@ -341,7 +369,7 @@ class MiniPlayer extends StatelessWidget {
   }
 
   // 4. Minimal compact capsule.
-  Widget _buildMinimal(BuildContext context, PlayerController player, Track track) {
+  Widget _buildMinimal(BuildContext context, PlayerController player, Track track, double scale) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 5, 18, 8),
       child: GestureDetector(
@@ -377,7 +405,7 @@ class MiniPlayer extends StatelessWidget {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            player.isLoading ? '加载中…' : track.displayArtist,
+                            _loadingOf(player) ? '加载中…' : track.displayArtist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: _subColor, height: 1.2),
@@ -385,11 +413,11 @@ class MiniPlayer extends StatelessWidget {
                         ],
                       ),
                     ),
-                    ..._controls(context, player, iconSize: 21, playSize: 32, queueSize: 19),
+                    ..._controls(context, player, iconSize: 21, playSize: 32, queueSize: 19, scale: scale),
                   ],
                 ),
               ),
-              _progressTrack(progress: player.progress, height: 2, radius: 0),
+              _progressTrack(progress: _progressOf(player), height: 2, radius: 0),
             ],
           ),
         ),
@@ -400,6 +428,7 @@ class MiniPlayer extends StatelessWidget {
   Widget _buildWide(BuildContext context, PlayerController player, Track track) {
     final isFav = context.select<LibraryController, bool>((l) => l.isFavorite(track.id));
     final library = context.read<LibraryController>();
+    final scale = context.select<SettingsController, double>((s) => s.miniPlayerControlScale);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
       child: SoftCard(
@@ -473,18 +502,18 @@ class MiniPlayer extends StatelessWidget {
                       const SizedBox(width: 6),
                       IconCircleButton(
                         icon: Icons.skip_previous_rounded,
-                        size: 36,
-                        iconSize: 23,
+                        size: 36 * scale,
+                        iconSize: 23 * scale,
                         background: Colors.transparent,
                         onTap: () => player.previous(),
                       ),
                       const SizedBox(width: 6),
-                      _PlayButton(player: player, size: 46, iconSize: 28),
+                      _PlayButton(player: player, size: 46 * scale, iconSize: 28 * scale),
                       const SizedBox(width: 6),
                       IconCircleButton(
                         icon: Icons.skip_next_rounded,
-                        size: 36,
-                        iconSize: 23,
+                        size: 36 * scale,
+                        iconSize: 23 * scale,
                         background: Colors.transparent,
                         onTap: () => player.next(),
                       ),
@@ -588,7 +617,9 @@ class _PlayButton extends StatelessWidget {
   final double iconSize;
   final Gradient? gradient;
   final Color? glowColor;
-  const _PlayButton({required this.player, this.size = 42, this.iconSize = 26, this.gradient, this.glowColor});
+  final bool? loading;
+  final bool? playing;
+  const _PlayButton({required this.player, this.size = 42, this.iconSize = 26, this.gradient, this.glowColor, this.loading, this.playing});
 
   @override
   Widget build(BuildContext context) {
@@ -603,13 +634,13 @@ class _PlayButton extends StatelessWidget {
           shape: BoxShape.circle,
           boxShadow: [BoxShadow(color: glowColor ?? const Color(0x339278E8), blurRadius: 12, offset: const Offset(0, 4))],
         ),
-        child: player.isLoading
+        child: (loading ?? player.isLoading)
             ? Padding(
                 padding: EdgeInsets.all(size * 0.28),
                 child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
               )
             : Icon(
-                player.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                (playing ?? player.isPlaying) ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 color: Colors.white,
                 size: iconSize,
               ),
