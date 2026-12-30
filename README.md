@@ -271,7 +271,7 @@ Lune 不内置歌曲。请到「本地音乐」导入音频文件或扫描目录
 - `dev`：日常开发分支。新功能与问题修复先提交到 `dev`，自测通过后合并到 `master`。
 - `main`：与 `master` 保持同步，方便默认分支为 `main` 的环境使用。
 
-发布流程：在 `dev` 完成开发并提交 → 合并到 `master` → 同步 `main` → 在 `master` 打版本标签（例如 `v5.2.0`）并推送，GitHub Actions 会自动构建并创建 Release。
+发布流程：在 `dev` 完成开发并提交 → 合并到 `master` → 同步 `main` → 在 `master` 打版本标签（例如 `v5.4.0`）并推送。只有推送版本标签会触发一次 GitHub Actions 构建并创建同名 Release，推送分支本身不会触发流水线。
 
 ### 环境要求
 
@@ -305,7 +305,7 @@ Release 构建使用仓库内固定的签名文件 `android/app/lune-release.key
 
 ### GitHub Actions
 
-工作流文件为 [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)，在推送到 `master` / `main`、提交 Pull Request、推送 `v*` 标签或手动触发时运行：
+工作流文件为 [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)，**只在推送 `v*` 版本标签或手动触发时运行一次**（日常提交到 `dev` / `master` / `main` 不再自动构建，避免一次发布产生多条重复流水线）：
 
 1. 安装 Flutter 3.27.4 与 JDK 17，准备 Android SDK；
 2. `flutter analyze --no-fatal-infos`、`flutter test`，任何一项失败都不会出包；

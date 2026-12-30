@@ -1,11 +1,10 @@
 name: Build Android APK
 
+# 只在推送版本标签（如 v5.4.0）或手动触发时构建：
+# 日常提交到 dev / master / main 不再触发构建，避免同一次发布产生多条流水线。
 on:
   push:
-    branches: [master, main]
     tags: ['v*']
-  pull_request:
-    branches: [master, main]
   workflow_dispatch:
 
 permissions:
