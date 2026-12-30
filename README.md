@@ -49,6 +49,16 @@ App 不内置任何歌曲、示例歌单和音源：本地歌曲来自你的手�
 
 应用底部有三个页面标签：**首页、搜索、我的**。正在播放的迷你播放器常驻在底部导航上方，点击即可展开播放页。设置入口在首页右上角的齿轮按钮；在平板或宽屏设备上，页面左侧会显示侧边栏（导航、我的歌单、设置）。
 
+### 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/v5/01_home.png" width="250" alt="首页" /><br /><sub>首页</sub></td>
+    <td align="center" width="44%"><img src="docs/screenshots/v5/02_search_profile.png" width="380" alt="搜索与我的" /><br /><sub>搜索 / 我的</sub></td>
+    <td align="center" width="23%"><img src="docs/screenshots/v5/03_queue_four_modes.png" width="210" alt="播放队列" /><br /><sub>播放队列</sub></td>
+  </tr>
+</table>
+
 ### 首页
 
 - 顶部左侧是 Lune 标志，右侧是搜索与设置按钮。
