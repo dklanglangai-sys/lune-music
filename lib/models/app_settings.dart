@@ -367,3 +367,45 @@ double eqGainAtFrequency(List<double> curve, double frequency) {
   }
   return 0;
 }
+
+/// Minimum / maximum lyric font size (sp) for the desktop lyric overlay.
+const double kMinDesktopLyricFontSize = 14;
+const double kMaxDesktopLyricFontSize = 44;
+const int kMinDesktopLyricMaxLines = 1;
+const int kMaxDesktopLyricMaxLines = 5;
+
+/// Horizontal alignment of the desktop lyric overlay text.
+enum LyricAlignH { left, center, right }
+
+extension LyricAlignHX on LyricAlignH {
+  String get label {
+    switch (this) {
+      case LyricAlignH.left:
+        return '左对齐';
+      case LyricAlignH.center:
+        return '居中';
+      case LyricAlignH.right:
+        return '右对齐';
+    }
+  }
+
+  String get wireName => name;
+}
+
+/// Vertical position of the desktop lyric overlay on screen.
+enum LyricAlignV { top, center, bottom }
+
+extension LyricAlignVX on LyricAlignV {
+  String get label {
+    switch (this) {
+      case LyricAlignV.top:
+        return '顶部';
+      case LyricAlignV.center:
+        return '居中';
+      case LyricAlignV.bottom:
+        return '底部';
+    }
+  }
+
+  String get wireName => name;
+}

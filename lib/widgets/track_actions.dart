@@ -93,7 +93,9 @@ Future<void> showTrackActions(
                 item(Icons.play_arrow_rounded, '立即播放', () {
                   player.playTrackKeepQueue(track);
                 }),
-                item(Icons.ios_share_rounded, '分享这首歌', () => showShareTrackSheet(context, track), color: AppColors.accent),
+                // 单曲分享已取消：入口默认隐藏（见 track_share.dart 的 kTrackShareEnabled），保留代码方便日后恢复。
+                if (kTrackShareEnabled)
+                  item(Icons.ios_share_rounded, '分享这首歌', () => showShareTrackSheet(context, track), color: AppColors.accent),
                 item(Icons.queue_play_next_rounded, '下一首播放', () async {
                   final result = await player.playNextInQueueDetailed(track);
                   if (context.mounted) showLuneSnack(context, _queueAddMessage(result, next: true));

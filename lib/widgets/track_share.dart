@@ -14,6 +14,10 @@ import '../utils/share_codec.dart';
 import 'common.dart';
 import 'cover_art.dart';
 
+/// 单曲分享功能已暂停：所有入口受该开关控制并默认隐藏，代码先保留不删除；
+/// 以后需要恢复单曲分享时把它改为 true 即可（导出的歌单文件/导入链接逻辑不受影响）。
+const bool kTrackShareEnabled = false;
+
 /// Single-song share sheet: sends a playable `lune://track/...` share link or
 /// the actual audio file straight to WeChat / QQ through the system share sheet.
 Future<void> showShareTrackSheet(BuildContext context, Track track) async {

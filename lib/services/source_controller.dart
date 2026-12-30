@@ -11,6 +11,7 @@ import '../models/track.dart';
 import '../utils/formatters.dart';
 import 'source_runtime.dart';
 import 'storage_service.dart';
+import 'error_log_service.dart';
 
 class ImportSourceRef {
   final String kind; // 'file' | 'url' | 'script'
@@ -117,6 +118,29 @@ class SourceController extends ChangeNotifier {
     final list = _logs.putIfAbsent(id, () => <SourceLogEntry>[]);
     list.add(SourceLogEntry(time: DateTime.now(), level: level, message: message));
     if (list.length > 200) list.removeRange(0, list.length - 200);
+    if (level == 'error') {
+      ErrorLogService.record(ErrorLogCategory.source, message, detail: '数据源：$id');
+    }
+  }
+
+  void _recordImportLog(String action, ImportOutcome outcome) {
+    final failed = outcome.failures.isNotEmpty ? outcome.failures.length : outcome.errors.length;
+    if (failed == 0) {
+      ErrorLogService.record(
+        ErrorLogCategory.source,
+        '$action：成功导入 ${outcome.imported.length} 个数据源',
+        level: 'info',
+      );
+    } else {
+      ErrorLogService.record(
+        ErrorLogCategory.source,
+        '$action：成功 ${outcome.imported.length} 个，失败 $failed 项',
+        detail: [
+          ...outcome.failures.map((f) => f.message),
+          ...outcome.errors,
+        ].take(20).join('\n'),
+      );
+    }
   }
 
   void clearLogs(String id) {
@@ -226,10 +250,12 @@ class SourceController extends ChangeNotifier {
         if (ct.contains('json') || _looksLikeJson(text)) {
           final outcome = await _importSubscription(text, baseUrl: trimmed, trackProgress: trackProgress);
           if (trackProgress) _updateImport(1, ok: outcome.imported.length, failed: outcome.failures.length);
+          _recordImportLog('导入订阅源', outcome);
           return outcome;
         }
         final outcome = await importScriptText(text, fileName: fileName, persist: false, trackProgress: false);
         if (trackProgress) _updateImport(1, ok: outcome.imported.length, failed: outcome.failures.isEmpty && outcome.errors.isNotEmpty ? outcome.errors.length : outcome.failures.length);
+        _recordImportLog('导入数据源链接', outcome);
         return outcome;
       } finally {
         client.close();
@@ -285,7 +311,9 @@ class SourceController extends ChangeNotifier {
     } finally {
       if (trackProgress) _endImport();
     }
-    return ImportOutcome(imported: imported, errors: failures.map((f) => f.message).toList(), failures: failures);
+    final outcome = ImportOutcome(imported: imported, errors: failures.map((f) => f.message).toList(), failures: failures);
+    _recordImportLog('导入数据源文件', outcome);
+    return outcome;
   }
 
   /// Retries the failed items of a previous import (files / URLs / scripts).
@@ -945,7 +973,9 @@ class SourceController extends ChangeNotifier {
         return SourceResolverResult(audio: resolved, entry: entry);
       }
     }
-    throw SourceRuntimeException(errors.isEmpty ? '没有可用的数据源来解析这首歌' : errors.join('；'));
+    final failure = errors.isEmpty ? '没有可用的数据源来解析这首歌' : errors.join('；');
+    ErrorLogService.record(ErrorLogCategory.source, '解析失败：${track.title} - ${track.displayArtist}', detail: failure);
+    throw SourceRuntimeException(failure);
   }
 
   SourceEntry? _findSourceByName(String? platform) {

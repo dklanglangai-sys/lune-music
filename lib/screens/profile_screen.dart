@@ -18,6 +18,7 @@ import '../widgets/lune_logo.dart';
 import 'downloads_screen.dart';
 import 'equalizer_screen.dart';
 import 'listen_together_screen.dart';
+import 'rank_detail_screen.dart';
 import 'share_center_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -41,7 +42,6 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   StatsPeriod _period = StatsPeriod.day;
-  bool _expandRanking = false;
 
   static const List<int> _sleepPresets = [15, 30, 45, 60, 90];
 
@@ -208,10 +208,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           SegmentedControl<StatsPeriod>(
             expand: true,
             selected: _period,
-            onChanged: (v) => setState(() {
-              _period = v;
-              _expandRanking = false;
-            }),
+            onChanged: (v) => setState(() => _period = v),
             items: StatsPeriod.values.map((p) => (value: p, label: p.label, icon: null)).toList(),
           ),
           const SizedBox(height: 16),
@@ -294,7 +291,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _rankingSection(BuildContext context, StatsSummary summary, LibraryController library) {
     final ranked = summary.topTracks;
     final top = ranked.take(3).toList();
-    final canExpand = ranked.length > 3;
+    // 「更多」进入独立的听歌排行榜详情页（歌曲 / 歌手 / 专辑排行），而不是原地展开。
+    final canOpenDetail = ranked.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -304,17 +302,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(width: 5),
             Text('听歌排行榜', style: AppText.h2.copyWith(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
             const Spacer(),
-            if (canExpand)
+            if (canOpenDetail)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _expandRanking = !_expandRanking),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const RankDetailScreen()),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        _expandRanking ? '收起' : '更多',
+                        '更多',
                         style: AppText.caption.copyWith(fontSize: 12.5, color: AppColors.sub, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(width: 1),
@@ -352,18 +352,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ],
           ),
-        if (canExpand && _expandRanking) ...[
-          const SizedBox(height: 12),
-          SoftCard(
-            padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
-            radius: 20,
-            child: Column(
-              children: [
-                for (var i = 3; i < ranked.length; i++) _rankListRow(context, i, ranked[i], library),
-              ],
-            ),
-          ),
-        ],
         if (summary.topArtists.isNotEmpty) ...[
           const SizedBox(height: 12),
           Wrap(
@@ -429,45 +417,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (found == null) return card;
     return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _playTrack(found), child: card);
-  }
-
-  Widget _rankListRow(BuildContext context, int i, StatsTrack t, LibraryController library) {
-    final found = t.trackId.isNotEmpty ? library.trackById(t.trackId) : null;
-    final coverTrack = found ?? _rankTrack(t.trackId, t.title, t.artist);
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 24,
-            child: Text('${i + 1}', style: AppText.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.sub)),
-          ),
-          CoverArt(track: coverTrack, size: 40, radius: 11),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                const SizedBox(height: 1),
-                Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('${t.plays} 次', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.accentDeep, fontSize: 12)),
-              const SizedBox(height: 1),
-              Text(formatListeningTime(t.seconds), style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
-            ],
-          ),
-        ],
-      ),
-    );
-    if (found == null) return row;
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _playTrack(found), child: row);
   }
 
   // ------------------------------------------------------------ Quick actions

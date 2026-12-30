@@ -72,10 +72,13 @@ class _LuneAppState extends State<LuneApp> with WidgetsBindingObserver {
     final settings = context.watch<SettingsController>();
     final platformBrightness = MediaQuery.platformBrightnessOf(context);
     settings.applyTheme(platformBrightness);
+    final custom = settings.activeCustomTheme;
     final dark = AppColors.isDark;
     final overlay = systemOverlayFor(dark);
     SystemChrome.setSystemUIOverlayStyle(overlay);
-    final signature = '$dark-${settings.accentId}';
+    final signature = custom != null
+        ? 'custom-${custom.id}-${custom.dark}-${custom.bg}-${custom.surface}-${custom.ink}-${custom.accent}-${custom.accentWarm}'
+        : 'builtin-$dark-${settings.accentId}';
     if (_paletteSignature.isNotEmpty && signature != _paletteSignature) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _refreshPaletteTree();
@@ -88,7 +91,7 @@ class _LuneAppState extends State<LuneApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       darkTheme: buildAppTheme(),
-      themeMode: _themeModeFor(settings.themeMode),
+      themeMode: custom != null ? (custom.dark ? ThemeMode.dark : ThemeMode.light) : _themeModeFor(settings.themeMode),
       home: const AppShell(),
       builder: (context, child) {
         return AnnotatedRegion<SystemUiOverlayStyle>(

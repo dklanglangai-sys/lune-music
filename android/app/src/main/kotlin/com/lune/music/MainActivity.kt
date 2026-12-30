@@ -44,6 +44,15 @@ class MainActivity : FlutterActivity() {
                     // Back on the home page: keep the process alive and just
                     // move the task to background; a recent-task swipe kills it.
                     "moveTaskToBack" -> result.success(moveTaskToBack(true))
+                    "systemInfo" -> {
+                        val map = mapOf(
+                            "androidRelease" to android.os.Build.VERSION.RELEASE,
+                            "sdkInt" to android.os.Build.VERSION.SDK_INT.toString(),
+                            "model" to android.os.Build.MODEL,
+                            "manufacturer" to android.os.Build.MANUFACTURER
+                        )
+                        result.success(map)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -68,6 +77,27 @@ class MainActivity : FlutterActivity() {
                     }
                     "cleanup" -> {
                         LuneShareHandler.cleanup(applicationContext)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DESKTOP_LYRIC_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> result.success(DesktopLyricHolder.hasPermission(applicationContext))
+                    "openPermissionSettings" -> {
+                        DesktopLyricHolder.openPermissionSettings(applicationContext)
+                        result.success(null)
+                    }
+                    "update" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
+                        DesktopLyricHolder.show(applicationContext, args)
+                        result.success(null)
+                    }
+                    "hide" -> {
+                        DesktopLyricHolder.hide(applicationContext)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -100,5 +130,6 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.lune.music/media_session"
         private const val LIFECYCLE_CHANNEL = "com.lune.music/lifecycle"
         private const val SHARE_CHANNEL = "com.lune.music/share"
+        private const val DESKTOP_LYRIC_CHANNEL = "com.lune.music/desktop_lyric"
     }
 }

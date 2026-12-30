@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../app_info.dart';
 import '../models/app_settings.dart';
 import '../services/cache_manager.dart';
 import '../services/download_controller.dart';
+import '../services/error_log_service.dart';
 import '../services/library_controller.dart';
 import '../services/listen_together_controller.dart';
 import '../services/media_session_service.dart';
@@ -16,12 +18,15 @@ import '../widgets/common.dart';
 import '../widgets/lune_logo.dart';
 import '../widgets/scan_folders.dart';
 import '../widgets/server_config.dart';
+import 'about_screen.dart';
 import 'widget_settings_screen.dart';
 import 'appearance_screen.dart';
 import 'blacklist_screen.dart';
+import 'desktop_lyric_screen.dart';
 import 'download_history_screen.dart';
 import 'downloads_screen.dart';
 import 'equalizer_screen.dart';
+import 'error_log_screen.dart';
 import 'listen_together_screen.dart';
 import 'lyric_animation_screen.dart';
 import 'share_center_screen.dart';
@@ -71,7 +76,9 @@ class SettingsScreen extends StatelessWidget {
                     icon: Icons.palette_outlined,
                     color: AppColors.purple,
                     title: '主题与外观',
-                    subtitle: '${settings.themeMode.label} · ${accentById(settings.accentId).label} · 点击进入二级页面设置主题模式与主题色',
+                    subtitle: settings.activeCustomTheme != null
+                        ? '自定义主题「${settings.activeCustomTheme!.name}」· 点击进入二级页面设置主题与配色'
+                        : '${settings.themeMode.label} · ${accentById(settings.accentId).label} · 点击进入二级页面设置主题模式与主题色',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => const AppearanceScreen()),
                     ),
@@ -214,6 +221,16 @@ class SettingsScreen extends StatelessWidget {
                       if (context.mounted) showLuneSnack(context, v ? '已开启歌词动画' : '已关闭歌词动画，播放页改为静态歌词');
                     },
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LyricAnimationScreen())),
+                  ),
+                  _divider(),
+                  _ActionRow(
+                    icon: Icons.subtitles_rounded,
+                    color: AppColors.blue,
+                    title: '桌面歌词',
+                    subtitle: settings.desktopLyricEnabled
+                        ? '已开启 · 字号 ${settings.desktopLyricFontSize.round()} sp · 最多 ${settings.desktopLyricMaxLines} 行 · ${settings.desktopLyricAlignH.label} / ${settings.desktopLyricAlignV.label}'
+                        : '已关闭 · 可设置歌词大小、最大行数、颜色、主题色与对齐方式',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DesktopLyricScreen())),
                   ),
                   _divider(),
                   _SwitchRow(
@@ -394,17 +411,22 @@ class SettingsScreen extends StatelessWidget {
                 // ------------------------------------------------- About
                 _groupTitle('关于'),
                 _group([
-                  _InfoRow(icon: Icons.music_note_rounded, color: AppColors.accent, title: 'LuneMusic', trailing: '版本 5.2.0'),
+                  _ActionRow(
+                    icon: Icons.info_outline_rounded,
+                    color: AppColors.accent,
+                    title: '关于 LuneMusic',
+                    subtitle: '版本 ${AppInfo.version} · 代码仓库、系统版本与开源许可',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
+                  ),
                   _divider(),
-                  _InfoRow(icon: Icons.memory_rounded, color: AppColors.blue, title: '脚本引擎', trailing: 'QuickJS · 本地沙箱'),
-                  _divider(),
-                  _InfoRow(icon: Icons.extension_rounded, color: AppColors.purple, title: '兼容协议', trailing: 'MusicFree · LXMUSIC'),
-                  _divider(),
-                  _InfoRow(
-                    icon: Icons.cloud_outlined,
-                    color: AppColors.green,
-                    title: '在线服务',
-                    trailing: online.isConfigured ? '自建服务器 · ${online.statusLabel}' : '未启用（可选）',
+                  _ActionRow(
+                    icon: Icons.receipt_long_rounded,
+                    color: AppColors.amber,
+                    title: '系统错误日志',
+                    subtitle: settings.errorLogEnabled
+                        ? '已开启 · 已记录 ${ErrorLogService.instance?.entries.length ?? 0} 条（多选 / 数据源 / 崩溃 / 同步）'
+                        : '已关闭（默认）· 可选择记录多选操作、自定义源加载、系统崩溃与同步日志',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ErrorLogScreen())),
                   ),
                   _divider(),
                   Padding(

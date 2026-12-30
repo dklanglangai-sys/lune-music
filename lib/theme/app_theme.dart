@@ -29,6 +29,141 @@ AppAccent accentById(String? id) {
   return kAppAccents.first;
 }
 
+/// User-defined colour theme edited in the "自定义主题" studio.
+/// Colours are stored as ARGB ints so the model can be serialized to JSON for
+/// export / backup and restored later.
+class CustomTheme {
+  final String id;
+  String name;
+  bool dark;
+  int bg;
+  int surface;
+  int ink;
+  int accent;
+  int accentWarm;
+
+  CustomTheme({
+    required this.id,
+    required this.name,
+    required this.dark,
+    required this.bg,
+    required this.surface,
+    required this.ink,
+    required this.accent,
+    required this.accentWarm,
+  });
+
+  Color get bgColor => Color(bg);
+  Color get surfaceColor => Color(surface);
+  Color get inkColor => Color(ink);
+  Color get accentColor => Color(accent);
+  Color get accentWarmColor => Color(accentWarm);
+
+  CustomTheme copyWith({
+    String? name,
+    bool? dark,
+    int? bg,
+    int? surface,
+    int? ink,
+    int? accent,
+    int? accentWarm,
+  }) =>
+      CustomTheme(
+        id: id,
+        name: name ?? this.name,
+        dark: dark ?? this.dark,
+        bg: bg ?? this.bg,
+        surface: surface ?? this.surface,
+        ink: ink ?? this.ink,
+        accent: accent ?? this.accent,
+        accentWarm: accentWarm ?? this.accentWarm,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'dark': dark,
+        'bg': bg,
+        'surface': surface,
+        'ink': ink,
+        'accent': accent,
+        'accentWarm': accentWarm,
+      };
+
+  static CustomTheme? fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    if (id.isEmpty) return null;
+    final bg = (json['bg'] as num?)?.toInt();
+    final ink = (json['ink'] as num?)?.toInt();
+    final accent = (json['accent'] as num?)?.toInt();
+    if (bg == null || ink == null || accent == null) return null;
+    return CustomTheme(
+      id: id,
+      name: (json['name']?.toString() ?? '').trim().isEmpty ? '自定义主题' : json['name'].toString().trim(),
+      dark: json['dark'] == true,
+      bg: bg,
+      surface: (json['surface'] as num?)?.toInt() ?? (json['dark'] == true ? 0xFF11131C : 0xFFFFFFFF),
+      ink: ink,
+      accent: accent,
+      accentWarm: (json['accentWarm'] as num?)?.toInt() ?? accent,
+    );
+  }
+
+  /// A ready-to-edit starter theme matching the given [dark] appearance.
+  factory CustomTheme.starter({required bool dark, String name = '我的主题'}) => CustomTheme(
+        id: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+        name: name,
+        dark: dark,
+        bg: dark ? 0xFF0B0C14 : 0xFFF6F6FA,
+        surface: dark ? 0xFF161824 : 0xFFFFFFFF,
+        ink: dark ? 0xFFF5F4FA : 0xFF171923,
+        accent: dark ? 0xFFA992FF : 0xFF9278E8,
+        accentWarm: dark ? 0xFFC9BBFF : 0xFFB9A6F5,
+      );
+}
+
+_AppPalette _buildCustomPalette(CustomTheme t) {
+  final dark = t.dark;
+  final bg = Color(t.bg);
+  final surface = Color(t.surface);
+  final ink = Color(t.ink);
+  final accent = Color(t.accent);
+  final warm = Color(t.accentWarm);
+  final deep = Color.lerp(accent, Colors.black, 0.16)!;
+  Color mix(Color a, Color b, double amount) => Color.lerp(a, b, amount)!;
+  return _AppPalette(
+    dark: dark,
+    bg: bg,
+    bgDeep: dark ? mix(bg, Colors.black, 0.35) : mix(bg, Colors.black, 0.03),
+    surface: surface,
+    surfaceAlt: dark ? mix(surface, Colors.white, 0.05) : mix(surface, bg, 0.5),
+    ink: ink,
+    inkSoft: mix(ink, bg, 0.22),
+    sub: mix(ink, bg, 0.44),
+    faint: mix(ink, bg, 0.62),
+    line: dark ? mix(surface, Colors.white, 0.14) : mix(surface, ink, 0.09),
+    lineSoft: dark ? mix(surface, Colors.white, 0.07) : mix(surface, ink, 0.04),
+    fill: dark ? mix(surface, Colors.white, 0.08) : mix(surface, bg, 0.7),
+    fillStrong: dark ? mix(surface, Colors.white, 0.16) : mix(surface, ink, 0.10),
+    navBar: surface.withOpacity(0.96),
+    successSoft: dark ? const Color(0xFF14291D) : const Color(0xFFEAF7EE),
+    warningSoft: dark ? const Color(0xFF322612) : const Color(0xFFFFF4E3),
+    dangerSoft: dark ? const Color(0xFF341A1C) : const Color(0xFFFDEEEC),
+    purpleSoft: mix(accent, surface, dark ? 0.78 : 0.86),
+    blueSoft: dark ? const Color(0xFF16202F) : const Color(0xFFEAF2FD),
+    greenSoft: dark ? const Color(0xFF14291D) : const Color(0xFFEAF6EE),
+    accent: accent,
+    accentDeep: dark ? mix(deep, Colors.white, 0.14) : deep,
+    accentWarm: warm,
+    accentSoft: mix(accent, surface, dark ? 0.78 : 0.86),
+    green: dark ? const Color(0xFF35C27A) : const Color(0xFF2FA968),
+    blue: dark ? const Color(0xFFA9C9F5) : const Color(0xFF91B4E9),
+    purple: accent,
+    amber: dark ? const Color(0xFFE8B45C) : const Color(0xFFDFA23D),
+    navy: dark ? mix(bg, Colors.black, 0.35) : ink,
+  );
+}
+
 class _AppPalette {
   final bool dark;
   final Color bg;
@@ -172,6 +307,11 @@ class AppColors {
   /// brightness changes.
   static void apply({required bool dark, String accentId = 'purple'}) {
     _p = _buildPalette(dark: dark, accent: accentById(accentId));
+  }
+
+  /// Applies a user-defined custom theme (overrides mode + accent).
+  static void applyCustom(CustomTheme theme) {
+    _p = _buildCustomPalette(theme);
   }
 
   static Color get bg => _p.bg;

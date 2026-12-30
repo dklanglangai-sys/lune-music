@@ -13,6 +13,7 @@ import '../services/player_controller.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../utils/lyric_parser.dart';
 import '../widgets/animated_lyrics.dart';
 import '../widgets/common.dart';
 import '../widgets/cover_art.dart';
@@ -135,6 +136,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     // the scrubber and control widgets, so the expensive gradient + blur
     // backdrop no longer repaints ~5x/second.
     final track = context.select<PlayerController, Track?>((p) => p.current);
+    // 订阅失败与加载状态：点击「重试一次」成功或点击「知道了」后错误卡片立即收起，
+    // 不再依赖切换歌曲才重建页面（修复提示框不消失的问题）。
+    context.select<PlayerController, String?>((p) => p.error);
+    context.select<PlayerController, bool>((p) => p.isLoading);
     final player = context.read<PlayerController>();
     if (track == null) {
       return Scaffold(backgroundColor: AppColors.bg, body: SizedBox.shrink());
@@ -168,6 +173,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           Positioned(top: -140, right: -110, child: _Glow(color: palette[0].withOpacity(0.34), size: 380)),
           Positioned(bottom: -160, left: -120, child: _Glow(color: palette[1].withOpacity(0.28), size: 420)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: SizedBox(
+                height: 150,
+                width: double.infinity,
+                child: CustomPaint(painter: _WaveBackdropPainter()),
+              ),
+            ),
+          ),
           SafeArea(
             child: LayoutBuilder(builder: (context, constraints) {
               final immersive = context.select<SettingsController, bool>((s) => s.immersivePlayback);
@@ -290,15 +307,17 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           tooltip: '播放队列',
           onTap: () => _openQueueSheet(context, player),
         ),
-        const SizedBox(width: 6),
-        IconCircleButton(
-          icon: Icons.ios_share_rounded,
-          size: 38,
-          iconSize: 19,
-          background: AppColors.glass(0.7),
-          tooltip: '分享这首歌',
-          onTap: () => showShareTrackSheet(context, track),
-        ),
+        if (kTrackShareEnabled) ...[
+          const SizedBox(width: 6),
+          IconCircleButton(
+            icon: Icons.ios_share_rounded,
+            size: 38,
+            iconSize: 19,
+            background: AppColors.glass(0.7),
+            tooltip: '分享这首歌',
+            onTap: () => showShareTrackSheet(context, track),
+          ),
+        ],
         const SizedBox(width: 6),
         IconCircleButton(
           icon: Icons.more_horiz_rounded,
@@ -407,15 +426,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final horizontal = constraints.maxWidth >= 600 ? 34.0 : 20.0;
     return Column(
       children: [
-        Padding(padding: EdgeInsets.fromLTRB(horizontal, 10, horizontal, 0), child: _topBar(context, player, track)),
-        const SizedBox(height: 6),
+        Padding(
+          padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 0),
+          child: _compactTopBar(context, player, track),
+        ),
         Expanded(
           child: PageView(
             controller: _pageController,
             onPageChanged: (i) => setState(() => _page = i),
             // Swiping is opt-in: only the cover artwork accepts a right swipe
-            // (and the lyrics page accepts a left swipe back). The rest of the
-            // page, especially the lyric preview card, never starts a swipe.
+            // (and the lyrics page accepts a left swipe back).
             physics: const NeverScrollableScrollPhysics(),
             children: [
               _buildCompactPlayerPage(context, player, track, constraints, horizontal),
@@ -423,70 +443,208 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _Dot(active: _page == 0),
-              const SizedBox(width: 6),
-              _Dot(active: _page == 1),
-            ],
-          ),
-        ),
       ],
     );
   }
 
+  /// 新版紧凑播放页顶栏：返回按钮 + 居中「歌曲 / 歌词」切换标签 + 队列按钮。
+  Widget _compactTopBar(BuildContext context, PlayerController player, Track track) {
+    return SizedBox(
+      height: 46,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconCircleButton(
+              icon: Icons.arrow_back_rounded,
+              size: 42,
+              background: AppColors.glass(0.72),
+              tooltip: '返回',
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _PlayerTab(label: '歌曲', active: _page == 0, onTap: _backToCover),
+              const SizedBox(width: 28),
+              _PlayerTab(label: '歌词', active: _page == 1, onTap: _openLyrics),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconCircleButton(
+              icon: Icons.queue_music_rounded,
+              size: 42,
+              background: AppColors.glass(0.72),
+              tooltip: '播放队列',
+              onTap: () => _openQueueSheet(context, player),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCompactPlayerPage(BuildContext context, PlayerController player, Track track, BoxConstraints constraints, double horizontal) {
-    // Fill the entire available screen: the cover expands into all remaining
-    // vertical space while the track info + controls stay anchored at the
-    // bottom, so there is never a large empty band below the controls.
+    // 参考设计：居中封面（带光环装饰）+ 歌名 / 歌手 + 歌词预览 + 四个圆形操作按钮
+    // + 进度条 + 播放控制，整页适配剩余高度，不出现大片空白。
     return LayoutBuilder(builder: (context, box) {
       final emotionOn = context.select<SettingsController, bool>((s) => s.emotionVisualizerEnabled);
-      final widthLimit = constraints.maxWidth - horizontal * 2 - 12;
-      final bottomReserve = 22.0 + 62.0 + 8.0 + 64.0 + 20.0 +
-          (player.error != null ? 120.0 : 0.0) +
+      final widthLimit = constraints.maxWidth - horizontal * 2 - 56;
+      final reserve = 322.0 +
+          (player.error != null ? 138.0 : 0.0) +
           (emotionOn ? 44.0 : 0.0);
-      final heightLimit = box.maxHeight - 10 - 18 - bottomReserve;
-      final artSize = widthLimit.clamp(160.0, heightLimit.clamp(160.0, 460.0));
+      final artSize = (box.maxHeight - reserve).clamp(140.0, widthLimit.clamp(150.0, 310.0));
       return Padding(
-        padding: EdgeInsets.fromLTRB(horizontal, 10, horizontal, 18),
+        padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 10),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
               child: Center(
-                child: _CoverSwipeArea(
-                  onSwipeLeft: _openLyrics,
-                  child: _artwork(track, player, artSize),
-                ),
+                child: _coverShowcase(track, player, artSize),
               ),
             ),
-            const SizedBox(height: 16),
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(
-                  children: [
-                    _trackInfo(context, player, track),
-                    const SizedBox(height: 8),
-                    _Scrubber(player: player),
-                    const SizedBox(height: 2),
-                    _controls(context, player, large: false),
-                    _errorCard(player),
-                    if (emotionOn) ...[
-                      const SizedBox(height: 14),
-                      EmotionVisualizer(playing: player.isPlaying, height: 30),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            _coverInfo(context, player, track),
+            const SizedBox(height: 12),
+            _playerActionRow(context, player, track),
+            const SizedBox(height: 8),
+            _Scrubber(player: player),
+            const SizedBox(height: 2),
+            _controls(context, player, large: false),
+            if (emotionOn) ...[
+              const SizedBox(height: 8),
+              EmotionVisualizer(playing: player.isPlaying, height: 26),
+            ],
           ],
         ),
       );
     });
+  }
+
+  /// 封面展示：外圈光环 + 轻微光点，中间为可左滑进入歌词的封面。
+  Widget _coverShowcase(Track track, PlayerController player, double artSize) {
+    final accent = AppColors.accent;
+    return SizedBox(
+      width: artSize + 86,
+      height: artSize + 74,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: artSize + 70,
+            height: artSize + 70,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: accent.withOpacity(0.16), width: 1.4),
+            ),
+          ),
+          Container(
+            width: artSize + 34,
+            height: artSize + 34,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: accent.withOpacity(0.07),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 10,
+            child: _sparkleDot(8, accent.withOpacity(0.35)),
+          ),
+          Positioned(
+            bottom: 14,
+            left: 6,
+            child: _sparkleDot(5, AppColors.accentWarm.withOpacity(0.45)),
+          ),
+          _CoverSwipeArea(
+            onSwipeLeft: _openLyrics,
+            child: _artwork(track, player, artSize),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sparkleDot(double size, Color color) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+      );
+
+  /// 歌名、歌手（含 HQ 标识）、当前歌词预览、加载状态与错误卡片。
+  Widget _coverInfo(BuildContext context, PlayerController player, Track track) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          track.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: AppText.h1.copyWith(fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                track.displayArtist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body.copyWith(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
+              ),
+            ),
+            if (!track.isLocal) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: AppColors.accentSoft,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppColors.accent.withOpacity(0.35)),
+                ),
+                child: Text('HQ', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.accentDeep, letterSpacing: 0.4)),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        _CurrentLyricPreview(player: player, fallback: track.displayAlbum),
+        if (player.isLoading) ...[
+          const SizedBox(height: 4),
+          _LoadingStatusText(player: player, local: track.isLocal),
+        ],
+        _errorCard(player),
+      ],
+    );
+  }
+
+  /// 四个圆形操作按钮：喜欢 / 下载 / 队列 / 更多（单曲分享已取消，不再显示）。
+  Widget _playerActionRow(BuildContext context, PlayerController player, Track track) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _FavoriteActionCircle(track: track),
+        _ActionCircle(
+          icon: Icons.download_rounded,
+          label: '下载',
+          onTap: () => showDownloadDialog(context, track),
+        ),
+        _ActionCircle(
+          icon: Icons.queue_music_rounded,
+          label: '队列',
+          onTap: () => _openQueueSheet(context, player),
+        ),
+        _ActionCircle(
+          icon: Icons.more_horiz_rounded,
+          label: '更多',
+          onTap: () => showTrackActions(context, track),
+        ),
+      ],
+    );
   }
 
   Widget _buildCompactLyricsPage(BuildContext context, PlayerController player, Track track, BoxConstraints constraints, double horizontal) {
@@ -530,21 +688,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           const SizedBox(height: 10),
           Expanded(child: _frostedPanel(child: AnimatedLyricsView(player: player))),
-          const SizedBox(height: 10),
-          _frostedPanel(
-            radius: 24,
-            opacity: 0.66,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _Scrubber(player: player, compact: true),
-                  _controls(context, player, large: false),
-                ],
-              ),
-            ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: _Scrubber(player: player, compact: true),
           ),
+          _controls(context, player, large: false),
         ],
       ),
       ),
@@ -859,23 +1008,6 @@ class _Glow extends StatelessWidget {
   }
 }
 
-class _Dot extends StatelessWidget {
-  final bool active;
-  const _Dot({required this.active});
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      width: active ? 18 : 6,
-      height: 6,
-      decoration: BoxDecoration(
-        color: active ? AppColors.accent : AppColors.faint.withOpacity(0.45),
-        borderRadius: BorderRadius.circular(3),
-      ),
-    );
-  }
-}
-
 class _CtrlIcon extends StatelessWidget {
   final IconData icon;
   final double size;
@@ -1033,11 +1165,11 @@ class _ScrubberState extends State<_Scrubber> {
       children: [
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: 4,
+            trackHeight: 3.5,
             activeTrackColor: AppColors.accent,
-            inactiveTrackColor: Colors.black.withOpacity(0.09),
+            inactiveTrackColor: AppColors.fillStrong,
             thumbColor: AppColors.accent,
-            thumbShape: RoundSliderThumbShape(enabledThumbRadius: widget.compact ? 5.5 : 6, elevation: 2),
+            thumbShape: RoundSliderThumbShape(enabledThumbRadius: widget.compact ? 5.5 : 6.5, elevation: 2),
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
             overlayColor: AppColors.accent.withOpacity(0.14),
             trackShape: const RoundedRectSliderTrackShape(),
@@ -1071,4 +1203,206 @@ class _ScrubberState extends State<_Scrubber> {
       ],
     );
   }
+}
+
+/// 「歌曲 / 歌词」顶部切换标签（当前项加粗并带渐变下划线）。
+class _PlayerTab extends StatelessWidget {
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  const _PlayerTab({required this.label, required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 180),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: active ? AppColors.ink : AppColors.sub,
+              ),
+              child: Text(label),
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: active ? 24 : 0,
+              height: 3,
+              decoration: BoxDecoration(
+                gradient: AppColors.brandGradient,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 播放页圆形操作按钮：图标 + 下方文字标签。
+class _ActionCircle extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+  final Color? activeColor;
+  const _ActionCircle({required this.icon, required this.label, required this.onTap, this.active = false, this.activeColor});
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = activeColor ?? AppColors.accent;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: active ? tint.withOpacity(0.14) : AppColors.glass(0.72),
+              shape: BoxShape.circle,
+              border: Border.all(color: active ? tint.withOpacity(0.45) : AppColors.glassBorder),
+              boxShadow: AppShadows.soft,
+            ),
+            child: Icon(icon, size: 23, color: active ? tint : AppColors.inkSoft),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: active ? tint : AppColors.sub,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 自订阅收藏状态的「已喜欢 / 喜欢」按钮，单独重建不影响整页。
+class _FavoriteActionCircle extends StatelessWidget {
+  final Track track;
+  const _FavoriteActionCircle({required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    final isFav = context.select<LibraryController, bool>((l) => l.isFavorite(track.id));
+    final library = context.read<LibraryController>();
+    return _ActionCircle(
+      icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      label: isFav ? '已喜欢' : '喜欢',
+      active: isFav,
+      activeColor: const Color(0xFFE5487A),
+      onTap: () => library.toggleFavorite(track),
+    );
+  }
+}
+
+/// 封面下方的一行当前歌词预览：跟随播放进度切换，只重建自身。
+class _CurrentLyricPreview extends StatefulWidget {
+  final PlayerController player;
+  final String fallback;
+  const _CurrentLyricPreview({required this.player, required this.fallback});
+
+  @override
+  State<_CurrentLyricPreview> createState() => _CurrentLyricPreviewState();
+}
+
+class _CurrentLyricPreviewState extends State<_CurrentLyricPreview> {
+  String? _raw;
+  String? _trans;
+  List<LyricLine> _lines = const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerController>();
+    if (player.lyric != _raw || player.translation != _trans) {
+      _raw = player.lyric;
+      _trans = player.translation;
+      _lines = parseLyric(_raw, translation: _trans);
+    }
+    String text;
+    if (_lines.isEmpty) {
+      text = widget.fallback.trim().isEmpty ? '暂无歌词' : widget.fallback;
+    } else {
+      final idx = activeLyricIndex(_lines, player.position).clamp(0, _lines.length - 1);
+      text = _lines[idx].text.trim().isEmpty ? widget.fallback : _lines[idx].text.trim();
+    }
+    return SizedBox(
+      height: 22,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: Text(
+          text,
+          key: ValueKey(text),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: AppText.caption.copyWith(fontSize: 13, color: AppColors.sub, fontWeight: FontWeight.w500),
+        ),
+      ),
+    );
+  }
+}
+
+/// 播放页底部的柔和波浪装饰背景。
+class _WaveBackdropPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final accent = AppColors.accent;
+    final warm = AppColors.accentWarm;
+
+    final p1 = Path()
+      ..moveTo(0, h * 0.55)
+      ..quadraticBezierTo(w * 0.28, h * 0.25, w * 0.55, h * 0.52)
+      ..quadraticBezierTo(w * 0.82, h * 0.78, w, h * 0.42)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(
+      p1,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [accent.withOpacity(AppColors.isDark ? 0.16 : 0.10), warm.withOpacity(AppColors.isDark ? 0.10 : 0.06)],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+
+    final p2 = Path()
+      ..moveTo(0, h * 0.78)
+      ..quadraticBezierTo(w * 0.35, h * 0.58, w * 0.62, h * 0.80)
+      ..quadraticBezierTo(w * 0.85, h * 0.96, w, h * 0.72)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(
+      p2,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [warm.withOpacity(AppColors.isDark ? 0.12 : 0.08), accent.withOpacity(AppColors.isDark ? 0.08 : 0.05)],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveBackdropPainter oldDelegate) => false;
 }

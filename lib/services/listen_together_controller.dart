@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/online.dart';
 import '../models/track.dart';
 import 'api_client.dart';
+import 'error_log_service.dart';
 import 'online_controller.dart';
 import 'player_controller.dart';
 
@@ -235,6 +236,7 @@ class ListenTogetherController extends ChangeNotifier {
     final api = online.apiOrNull;
     if (code == null || token == null || api == null) {
       _error = '与服务器的连接不可用，请稍后重试';
+      ErrorLogService.record(ErrorLogCategory.sync, '一起听同步失败：服务器连接不可用');
       _notify();
       return false;
     }
@@ -494,6 +496,12 @@ class ListenTogetherController extends ChangeNotifier {
     }
     if (e.isNetwork) {
       _error = pushing ? '同步失败，正在自动重试…' : '与服务器的连接中断，正在重试…';
+      ErrorLogService.record(
+        ErrorLogCategory.sync,
+        pushing ? '一起听状态推送失败（网络异常）' : '一起听状态拉取失败（网络异常）',
+        detail: e.message,
+        level: 'warn',
+      );
       unawaited(online.checkConnection(silent: true));
     } else {
       _error = e.message;
@@ -568,6 +576,7 @@ class ListenTogetherController extends ChangeNotifier {
       var msg = e.toString();
       if (msg.startsWith('Exception: ')) msg = msg.substring('Exception: '.length);
       _error = '跟随播放失败：${msg.split('\n').first}';
+      ErrorLogService.record(ErrorLogCategory.sync, '一起听跟随播放失败', detail: msg);
     } finally {
       _applying--;
     }

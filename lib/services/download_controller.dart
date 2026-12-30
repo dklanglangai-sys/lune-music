@@ -42,8 +42,8 @@ extension DownloadStatusX on DownloadStatus {
 class DownloadTask {
   final String id;
   final Track track;
-  final String quality;
-  final String directory;
+  String quality;
+  String directory;
   final int createdAtMs;
   DownloadStatus status;
   double progress;
@@ -289,10 +289,94 @@ class DownloadController extends ChangeNotifier {
     return candidate;
   }
 
+  /// Whether [a] and [b] are the same song: identical track id, or online
+  /// tracks with the same title + artist (different sources of one song).
+  static bool sameSong(Track a, Track b) {
+    if (a.id == b.id) return true;
+    if (a.isLocal != b.isLocal) return false;
+    final ta = a.title.trim().toLowerCase();
+    final tb = b.title.trim().toLowerCase();
+    if (ta.isEmpty || ta != tb) return false;
+    return a.displayArtist.trim().toLowerCase() == b.displayArtist.trim().toLowerCase();
+  }
+
+  DownloadTask? _taskForSameSong(Track track) {
+    DownloadTask? match;
+    for (final t in _tasks) {
+      if (!sameSong(t.track, track)) continue;
+      // Prefer an unfinished / completed task, otherwise the newest record.
+      if (t.isUnfinished) return t;
+      if (match == null) {
+        match = t;
+      } else if (t.status == DownloadStatus.completed &&
+          (t.filePath == null || File(t.filePath!).existsSync())) {
+        match = t;
+      }
+    }
+    return match;
+  }
+
+  /// Returns the existing task that blocks creating a duplicate download for
+  /// [track], or null when a fresh task is allowed.
+  ///
+  /// A duplicate exists while a task for the same song is queued / resolving /
+  /// downloading / paused, or when it already completed and the file is still
+  /// on disk.
+  DownloadTask? findDuplicateTask(Track track) {
+    final t = _taskForSameSong(track);
+    if (t == null) return null;
+    if (t.isUnfinished) return t;
+    if (t.status == DownloadStatus.completed) {
+      final path = t.filePath;
+      if (path == null || File(path).existsSync()) return t;
+    }
+    return null;
+  }
+
+  /// Human-friendly reason why a duplicate download was rejected.
+  String duplicateMessage(DownloadTask task) {
+    final title = task.track.title;
+    switch (task.status) {
+      case DownloadStatus.queued:
+        return '「$title」已在下载队列中，无需重复添加';
+      case DownloadStatus.resolving:
+      case DownloadStatus.downloading:
+        return '「$title」正在下载中，请在下载管理中查看进度';
+      case DownloadStatus.paused:
+        return '「$title」已暂停下载，可在下载管理中继续';
+      case DownloadStatus.completed:
+        return '「$title」已下载过，无需重复下载';
+      case DownloadStatus.failed:
+      case DownloadStatus.canceled:
+        return '「$title」已有下载记录，可在下载管理中重试';
+    }
+  }
+
   /// Starts one download/export task and waits until it finishes (queued tasks
   /// wait for a free slot first). Returns the task with its final status.
+  ///
+  /// Duplicate downloads are prevented: when a task for the same song is
+  /// already active / paused it is returned as-is (no new task is created);
+  /// when the song was already downloaded and the file still exists the
+  /// completed task is returned; failed / canceled / missing-file records are
+  /// reused and restarted instead of creating another row.
   Future<DownloadTask> startDownload(Track track, {String? quality, String? directory}) async {
     final dir = (directory != null && directory.trim().isNotEmpty) ? directory.trim() : effectiveDir;
+    final existing = _taskForSameSong(track);
+    if (existing != null) {
+      if (existing.isUnfinished) return existing;
+      if (existing.status == DownloadStatus.completed) {
+        final path = existing.filePath;
+        if (path == null || File(path).existsSync()) return existing;
+      }
+      existing.quality = quality ?? existing.quality;
+      existing.directory = dir;
+      _resetForRun(existing);
+      existing.attempts++;
+      notifyListeners();
+      await _schedule(existing);
+      return existing;
+    }
     final task = DownloadTask(
       id: 'dl_${DateTime.now().microsecondsSinceEpoch}_${_seq++}',
       track: track,

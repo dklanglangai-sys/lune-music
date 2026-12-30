@@ -66,6 +66,18 @@ class SettingsController extends ChangeNotifier {
   int _loadTimeoutSeconds = kDefaultLoadTimeoutSeconds;
   bool _autoRetryOnTimeout = true;
   bool _allowPlayWithOtherMusic = false;
+  // Desktop lyric overlay + appearance preferences
+  bool _desktopLyricEnabled = false;
+  double _desktopLyricFontSize = 22;
+  int _desktopLyricMaxLines = 2;
+  int _desktopLyricColor = 0xFFFFFFFF;
+  int _desktopLyricAccentColor = 0xFF9B83F5;
+  LyricAlignH _desktopLyricAlignH = LyricAlignH.center;
+  LyricAlignV _desktopLyricAlignV = LyricAlignV.center;
+  // Custom themes + error log switch
+  List<CustomTheme> _customThemes = [];
+  String? _customThemeId;
+  bool _errorLogEnabled = false;
   bool _loaded = false;
 
   AppThemeMode get themeMode => _themeMode;
@@ -101,6 +113,25 @@ class SettingsController extends ChangeNotifier {
   int get loadTimeoutSeconds => _loadTimeoutSeconds;
   bool get autoRetryOnTimeout => _autoRetryOnTimeout;
   bool get allowPlayWithOtherMusic => _allowPlayWithOtherMusic;
+  bool get desktopLyricEnabled => _desktopLyricEnabled;
+  double get desktopLyricFontSize => _desktopLyricFontSize;
+  int get desktopLyricMaxLines => _desktopLyricMaxLines;
+  int get desktopLyricColor => _desktopLyricColor;
+  int get desktopLyricAccentColor => _desktopLyricAccentColor;
+  LyricAlignH get desktopLyricAlignH => _desktopLyricAlignH;
+  LyricAlignV get desktopLyricAlignV => _desktopLyricAlignV;
+  List<CustomTheme> get customThemes => List.unmodifiable(_customThemes);
+  String? get customThemeId => _customThemeId;
+  CustomTheme? get activeCustomTheme {
+    final id = _customThemeId;
+    if (id == null) return null;
+    for (final t in _customThemes) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  bool get errorLogEnabled => _errorLogEnabled;
   bool get isLoaded => _loaded;
 
   /// Resolved widget dimensions in launcher cells.
@@ -120,6 +151,11 @@ class SettingsController extends ChangeNotifier {
 
   /// Pushes the current appearance into the global palette.
   void applyTheme(Brightness platformBrightness) {
+    final custom = activeCustomTheme;
+    if (custom != null) {
+      AppColors.applyCustom(custom);
+      return;
+    }
     AppColors.apply(dark: isDark(platformBrightness), accentId: _accentId);
   }
 
@@ -210,6 +246,35 @@ class SettingsController extends ChangeNotifier {
           .clamp(kMinLoadTimeoutSeconds, kMaxLoadTimeoutSeconds);
       _autoRetryOnTimeout = loaded['autoRetryOnTimeout'] != false;
       _allowPlayWithOtherMusic = loaded['allowPlayWithOtherMusic'] == true;
+      _desktopLyricEnabled = loaded['desktopLyricEnabled'] == true;
+      _desktopLyricFontSize = ((loaded['desktopLyricFontSize'] as num?)?.toDouble() ?? 22)
+          .clamp(kMinDesktopLyricFontSize, kMaxDesktopLyricFontSize);
+      _desktopLyricMaxLines = ((loaded['desktopLyricMaxLines'] as num?)?.toInt() ?? 2)
+          .clamp(kMinDesktopLyricMaxLines, kMaxDesktopLyricMaxLines);
+      _desktopLyricColor = (loaded['desktopLyricColor'] as num?)?.toInt() ?? 0xFFFFFFFF;
+      _desktopLyricAccentColor = (loaded['desktopLyricAccentColor'] as num?)?.toInt() ?? 0xFF9B83F5;
+      _desktopLyricAlignH = LyricAlignH.values.firstWhere(
+        (e) => e.name == loaded['desktopLyricAlignH']?.toString(),
+        orElse: () => LyricAlignH.center,
+      );
+      _desktopLyricAlignV = LyricAlignV.values.firstWhere(
+        (e) => e.name == loaded['desktopLyricAlignV']?.toString(),
+        orElse: () => LyricAlignV.center,
+      );
+      _errorLogEnabled = loaded['errorLogEnabled'] == true;
+      final themesRaw = loaded['customThemes'];
+      if (themesRaw is List) {
+        final list = <CustomTheme>[];
+        for (final raw in themesRaw) {
+          if (raw is Map) {
+            final t = CustomTheme.fromJson(Map<String, dynamic>.from(raw));
+            if (t != null) list.add(t);
+          }
+        }
+        _customThemes = list;
+      }
+      final activeId = loaded['customThemeId']?.toString();
+      _customThemeId = (activeId != null && activeId.isNotEmpty && _customThemes.any((t) => t.id == activeId)) ? activeId : null;
     }
     _loaded = true;
     notifyListeners();
@@ -250,19 +315,145 @@ class SettingsController extends ChangeNotifier {
       'loadTimeoutSeconds': _loadTimeoutSeconds,
       'autoRetryOnTimeout': _autoRetryOnTimeout,
       'allowPlayWithOtherMusic': _allowPlayWithOtherMusic,
+      'desktopLyricEnabled': _desktopLyricEnabled,
+      'desktopLyricFontSize': _desktopLyricFontSize,
+      'desktopLyricMaxLines': _desktopLyricMaxLines,
+      'desktopLyricColor': _desktopLyricColor,
+      'desktopLyricAccentColor': _desktopLyricAccentColor,
+      'desktopLyricAlignH': _desktopLyricAlignH.name,
+      'desktopLyricAlignV': _desktopLyricAlignV.name,
+      'errorLogEnabled': _errorLogEnabled,
+      'customThemes': _customThemes.map((t) => t.toJson()).toList(),
+      'customThemeId': _customThemeId ?? '',
     }));
   }
 
   Future<void> setThemeMode(AppThemeMode mode) async {
-    if (_themeMode == mode) return;
+    if (_themeMode == mode && _customThemeId == null) return;
     _themeMode = mode;
+    // Choosing a built-in mode leaves any custom theme.
+    _customThemeId = null;
     notifyListeners();
     await _persist();
   }
 
   Future<void> setAccentId(String id) async {
-    if (!kAppAccents.any((a) => a.id == id) || _accentId == id) return;
+    if (!kAppAccents.any((a) => a.id == id)) return;
+    if (_accentId == id && _customThemeId == null) return;
     _accentId = id;
+    _customThemeId = null;
+    notifyListeners();
+    await _persist();
+  }
+
+  // ---------------------------------------------------------- Custom themes
+  Future<void> saveAndApplyCustomTheme(CustomTheme theme) async {
+    final idx = _customThemes.indexWhere((t) => t.id == theme.id);
+    if (idx >= 0) {
+      _customThemes[idx] = theme;
+    } else {
+      _customThemes.add(theme);
+    }
+    _customThemeId = theme.id;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> applyCustomTheme(String? id) async {
+    if (id != null && !_customThemes.any((t) => t.id == id)) return;
+    if (_customThemeId == id) return;
+    _customThemeId = id;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteCustomTheme(String id) async {
+    _customThemes.removeWhere((t) => t.id == id);
+    if (_customThemeId == id) _customThemeId = null;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Imports custom themes from a backup JSON payload (list of theme maps or
+  /// a `{themes: [...], activeId: ...}` envelope). Existing themes with the
+  /// same id are replaced.
+  Future<int> importCustomThemes(List<CustomTheme> themes, {String? activeId}) async {
+    var imported = 0;
+    for (final t in themes) {
+      final idx = _customThemes.indexWhere((e) => e.id == t.id);
+      if (idx >= 0) {
+        _customThemes[idx] = t;
+      } else {
+        _customThemes.add(t);
+      }
+      imported++;
+    }
+    if (activeId != null && _customThemes.any((t) => t.id == activeId)) {
+      _customThemeId = activeId;
+    }
+    if (imported > 0) {
+      notifyListeners();
+      await _persist();
+    }
+    return imported;
+  }
+
+  // ---------------------------------------------------------- Desktop lyric
+  Future<void> setDesktopLyricEnabled(bool value) async {
+    if (_desktopLyricEnabled == value) return;
+    _desktopLyricEnabled = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricFontSize(double value) async {
+    final clamped = value.clamp(kMinDesktopLyricFontSize, kMaxDesktopLyricFontSize).toDouble();
+    if ((_desktopLyricFontSize - clamped).abs() < 0.01) return;
+    _desktopLyricFontSize = clamped;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricMaxLines(int value) async {
+    final clamped = value.clamp(kMinDesktopLyricMaxLines, kMaxDesktopLyricMaxLines);
+    if (_desktopLyricMaxLines == clamped) return;
+    _desktopLyricMaxLines = clamped;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricColor(int argb) async {
+    if (_desktopLyricColor == argb) return;
+    _desktopLyricColor = argb;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricAccentColor(int argb) async {
+    if (_desktopLyricAccentColor == argb) return;
+    _desktopLyricAccentColor = argb;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricAlignH(LyricAlignH value) async {
+    if (_desktopLyricAlignH == value) return;
+    _desktopLyricAlignH = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDesktopLyricAlignV(LyricAlignV value) async {
+    if (_desktopLyricAlignV == value) return;
+    _desktopLyricAlignV = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  // ------------------------------------------------------------- Error logs
+  Future<void> setErrorLogEnabled(bool value) async {
+    if (_errorLogEnabled == value) return;
+    _errorLogEnabled = value;
     notifyListeners();
     await _persist();
   }

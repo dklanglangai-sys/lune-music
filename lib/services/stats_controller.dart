@@ -31,9 +31,43 @@ class StatsTrack {
   final String trackId;
   final String title;
   final String artist;
+  final String album;
   final int seconds;
   final int plays;
-  const StatsTrack({this.trackId = '', required this.title, required this.artist, required this.seconds, required this.plays});
+  const StatsTrack({
+    this.trackId = '',
+    required this.title,
+    required this.artist,
+    this.album = '',
+    required this.seconds,
+    required this.plays,
+  });
+}
+
+/// One row of the album leaderboard (aggregated from played tracks).
+class StatsAlbum {
+  final String name;
+  final String artist;
+  final int seconds;
+  final int plays;
+  const StatsAlbum({required this.name, this.artist = '', required this.seconds, required this.plays});
+}
+
+/// Full all-time leaderboard data used by the dedicated ranking page.
+class LeaderboardData {
+  final int totalPlays;
+  final int totalSeconds;
+  final List<StatsTrack> tracks;
+  final List<StatsArtist> artists;
+  final List<StatsAlbum> albums;
+  const LeaderboardData({
+    required this.totalPlays,
+    required this.totalSeconds,
+    required this.tracks,
+    required this.artists,
+    required this.albums,
+  });
+  bool get isEmpty => tracks.isEmpty && artists.isEmpty && albums.isEmpty;
 }
 
 /// One entry in the recently played list.
@@ -60,6 +94,7 @@ class StatsSummary {
   final List<StatsBar> chart;
   final List<StatsTrack> topTracks;
   final List<StatsArtist> topArtists;
+  final List<StatsAlbum> topAlbums;
 
   const StatsSummary({
     required this.period,
@@ -70,6 +105,7 @@ class StatsSummary {
     required this.chart,
     required this.topTracks,
     required this.topArtists,
+    this.topAlbums = const [],
   });
 
   bool get hasData => totalSeconds > 0 || plays > 0;
@@ -79,15 +115,17 @@ class _TrackStat {
   String id;
   String title;
   String artist;
+  String album;
   int seconds;
   int plays;
-  _TrackStat({this.id = '', required this.title, required this.artist, this.seconds = 0, this.plays = 0});
+  _TrackStat({this.id = '', required this.title, required this.artist, this.album = '', this.seconds = 0, this.plays = 0});
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'artist': artist, 'seconds': seconds, 'plays': plays};
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'artist': artist, 'album': album, 'seconds': seconds, 'plays': plays};
   factory _TrackStat.fromJson(Map<String, dynamic> json) => _TrackStat(
         id: json['id']?.toString() ?? '',
         title: json['title']?.toString() ?? '未知歌曲',
         artist: json['artist']?.toString() ?? '未知歌手',
+        album: json['album']?.toString() ?? '',
         seconds: (json['seconds'] as num?)?.toInt() ?? 0,
         plays: (json['plays'] as num?)?.toInt() ?? 0,
       );
@@ -197,9 +235,13 @@ class ListeningStatsController extends ChangeNotifier {
   void recordPlay(Track track) {
     final day = _today();
     day.plays++;
-    final ts = day.tracks.putIfAbsent(track.id, () => _TrackStat(id: track.id, title: track.title, artist: track.displayArtist));
+    final ts = day.tracks.putIfAbsent(
+      track.id,
+      () => _TrackStat(id: track.id, title: track.title, artist: track.displayArtist, album: track.displayAlbum),
+    );
     ts.title = track.title;
     ts.artist = track.displayArtist;
+    ts.album = track.displayAlbum;
     ts.plays++;
     _rememberRecent(track);
     _schedulePersist();
@@ -227,9 +269,13 @@ class ListeningStatsController extends ChangeNotifier {
   void addListeningSecond(Track track) {
     final day = _today();
     day.seconds++;
-    final ts = day.tracks.putIfAbsent(track.id, () => _TrackStat(title: track.title, artist: track.displayArtist));
+    final ts = day.tracks.putIfAbsent(
+      track.id,
+      () => _TrackStat(id: track.id, title: track.title, artist: track.displayArtist, album: track.displayAlbum),
+    );
     ts.title = track.title;
     ts.artist = track.displayArtist;
+    if (ts.album.isEmpty) ts.album = track.displayAlbum;
     ts.seconds++;
     _schedulePersist();
     notifyListeners();
@@ -287,6 +333,7 @@ class ListeningStatsController extends ChangeNotifier {
       chart: bars,
       topTracks: _rankTracks(tracks),
       topArtists: _rankArtists(tracks).take(3).toList(),
+      topAlbums: _rankAlbums(tracks),
     );
   }
 
@@ -315,6 +362,7 @@ class ListeningStatsController extends ChangeNotifier {
       chart: bars,
       topTracks: _rankTracks(collected),
       topArtists: _rankArtists(collected).take(3).toList(),
+      topAlbums: _rankAlbums(collected),
     );
   }
 
@@ -347,6 +395,7 @@ class ListeningStatsController extends ChangeNotifier {
       chart: bars,
       topTracks: _rankTracks(collected),
       topArtists: _rankArtists(collected).take(3).toList(),
+      topAlbums: _rankAlbums(collected),
     );
   }
 
@@ -354,8 +403,9 @@ class ListeningStatsController extends ChangeNotifier {
     final merged = <String, _TrackStat>{};
     for (final s in stats) {
       final key = '${s.title}|${s.artist}';
-      final cur = merged.putIfAbsent(key, () => _TrackStat(id: s.id, title: s.title, artist: s.artist));
+      final cur = merged.putIfAbsent(key, () => _TrackStat(id: s.id, title: s.title, artist: s.artist, album: s.album));
       if (cur.id.isEmpty && s.id.isNotEmpty) cur.id = s.id;
+      if (cur.album.isEmpty && s.album.isNotEmpty) cur.album = s.album;
       cur.seconds += s.seconds;
       cur.plays += s.plays;
     }
@@ -365,7 +415,7 @@ class ListeningStatsController extends ChangeNotifier {
         return c != 0 ? c : b.seconds.compareTo(a.seconds);
       });
     return list
-        .map((e) => StatsTrack(trackId: e.id, title: e.title, artist: e.artist, seconds: e.seconds, plays: e.plays))
+        .map((e) => StatsTrack(trackId: e.id, title: e.title, artist: e.artist, album: e.album, seconds: e.seconds, plays: e.plays))
         .toList();
   }
 
@@ -377,6 +427,46 @@ class ListeningStatsController extends ChangeNotifier {
     }
     final list = merged.values.toList()..sort((a, b) => b.seconds.compareTo(a.seconds));
     return list;
+  }
+
+  List<StatsAlbum> _rankAlbums(Iterable<_TrackStat> stats) {
+    final merged = <String, StatsAlbum>{};
+    for (final s in stats) {
+      final album = s.album.trim().isEmpty ? '未知专辑' : s.album.trim();
+      final key = '$album|${s.artist}';
+      final cur = merged[key];
+      merged[key] = StatsAlbum(
+        name: album,
+        artist: s.artist,
+        seconds: (cur?.seconds ?? 0) + s.seconds,
+        plays: (cur?.plays ?? 0) + s.plays,
+      );
+    }
+    final list = merged.values.toList()..sort((a, b) {
+        final c = b.plays.compareTo(a.plays);
+        return c != 0 ? c : b.seconds.compareTo(a.seconds);
+      });
+    return list;
+  }
+
+  /// All-time leaderboard (tracks / artists / albums) for the ranking page.
+  LeaderboardData leaderboardAllTime() {
+    final collected = <_TrackStat>[];
+    var plays = 0;
+    var seconds = 0;
+    for (final day in _days.values) {
+      plays += day.plays;
+      seconds += day.seconds;
+      collected.addAll(day.tracks.values);
+    }
+    final tracks = _rankTracks(collected);
+    return LeaderboardData(
+      totalPlays: plays,
+      totalSeconds: seconds,
+      tracks: tracks,
+      artists: _rankArtists(collected),
+      albums: _rankAlbums(collected),
+    );
   }
 
   @override

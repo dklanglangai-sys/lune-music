@@ -8,7 +8,9 @@ import 'app.dart';
 import 'widgets/common.dart';
 import 'services/cache_manager.dart';
 import 'services/database_service.dart';
+import 'services/desktop_lyric_service.dart';
 import 'services/download_controller.dart';
+import 'services/error_log_service.dart';
 import 'services/library_controller.dart';
 import 'services/listen_together_controller.dart';
 import 'services/media_session_service.dart';
@@ -89,8 +91,22 @@ Future<void> main() async {
   // Media session (notification shade / lock screen) and home-screen widget.
   await MediaSessionService.instance.init();
   final nowPlayingBridge = NowPlayingBridge(player: player, settings: settings, library: library)..start();
+
+  // Opt-in error log (default off): captures crashes and feature logs once enabled.
+  final errorLogs = ErrorLogService(storage: storage, settings: settings);
+  await errorLogs.init();
+  errorLogs.installCrashHandlers();
+
+  // Desktop lyric overlay (Android): pushes current lyric lines + style.
+  final desktopLyric = DesktopLyricBridge(player: player, settings: settings);
+  await desktopLyric.init();
+
   AppLifecycleListener(
-    onDetach: nowPlayingBridge.dispose,
+    onResume: () => unawaited(desktopLyric.onResume()),
+    onDetach: () {
+      desktopLyric.dispose();
+      nowPlayingBridge.dispose();
+    },
   );
 
   // Optional "play on launch": resume the restored queue only when the user
@@ -112,6 +128,7 @@ Future<void> main() async {
         ChangeNotifierProvider<RecommendController>.value(value: recommend),
         ChangeNotifierProvider<OnlineController>.value(value: online),
         ChangeNotifierProvider<ListenTogetherController>.value(value: together),
+        ChangeNotifierProvider<ErrorLogService>.value(value: errorLogs),
       ],
       child: const LuneApp(),
     ),

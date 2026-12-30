@@ -947,6 +947,7 @@ class PlayerController extends ChangeNotifier {
     _sourceLoaded = false;
     _consecutiveErrors = 0;
     _errorSkipScheduled = false;
+    notifyListeners();
     await _loadCurrent(autoPlay: true);
   }
 
@@ -960,6 +961,7 @@ class PlayerController extends ChangeNotifier {
     _sourceLoaded = false;
     _consecutiveErrors = 0;
     _errorSkipScheduled = false;
+    notifyListeners();
     await next(auto: true, fromError: true);
   }
 

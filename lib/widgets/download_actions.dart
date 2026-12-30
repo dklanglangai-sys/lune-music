@@ -252,6 +252,12 @@ class _DirectoryInputDialogState extends State<_DirectoryInputDialog> {
 /// local tracks are exported to the chosen folder.
 Future<void> showDownloadDialog(BuildContext context, Track track) async {
   final download = context.read<DownloadController>();
+  // 同一首歌只保留一个下载任务：进行中 / 已暂停 / 已下载时直接提示，不再弹窗。
+  final duplicate = download.findDuplicateTask(track);
+  if (duplicate != null) {
+    showLuneSnack(context, download.duplicateMessage(duplicate), error: duplicate.status != DownloadStatus.completed);
+    return;
+  }
   var quality = 'high';
   var directory = download.effectiveDir;
 
@@ -434,6 +440,11 @@ Future<void> showDownloadDialog(BuildContext context, Track track) async {
 }
 
 Future<void> _startAndReport(BuildContext context, DownloadController download, Track track, String quality, String directory) async {
+  final duplicate = download.findDuplicateTask(track);
+  if (duplicate != null) {
+    showLuneSnack(context, download.duplicateMessage(duplicate), error: duplicate.status != DownloadStatus.completed);
+    return;
+  }
   showLuneSnack(context, '已开始${track.isLocal ? '导出' : '下载'}「${track.title}」，可在「设置 → 下载管理 / 下载记录」查看进度与结果');
   final task = await download.startDownload(track, quality: quality, directory: directory);
   if (!context.mounted) return;

@@ -71,9 +71,9 @@ class ShareCenterScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('导入单曲 / 歌单分享', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                            Text('导入歌单分享', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 3),
-                            Text('粘贴好友发来的单曲或歌单分享链接，可直接播放并定位歌曲；也可导入 .lune / .m3u8 / .txt 歌单文件保存为我的歌单。', style: AppText.caption.copyWith(fontSize: 11.5, height: 1.45)),
+                            Text('导入 .lune / .m3u8 / .txt 歌单文件或好友发来的歌单分享链接，保存为我的歌单。', style: AppText.caption.copyWith(fontSize: 11.5, height: 1.45)),
                           ],
                         ),
                       ),

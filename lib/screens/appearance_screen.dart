@@ -5,6 +5,7 @@ import '../models/app_settings.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'theme_studio_screen.dart';
 
 /// 外观二级设置页：主题模式（跟随系统 / 浅色 / 深色）与主题色。
 /// 设置首页只保留入口，避免首页信息过多。
@@ -15,6 +16,7 @@ class AppearanceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsController>();
     final accent = accentById(settings.accentId);
+    final custom = settings.activeCustomTheme;
     final padding = pagePadding(context);
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -39,7 +41,39 @@ class AppearanceScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 18),
-                _AppearancePreview(settings: settings, accent: accent),
+                _AppearancePreview(settings: settings, accent: accent, custom: custom),
+                const SizedBox(height: 24),
+                _groupTitle('自定义主题'),
+                _group([
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        gradient: LinearGradient(
+                          colors: custom != null
+                              ? [custom.accentColor, custom.accentWarmColor]
+                              : [AppColors.accent, AppColors.accentWarm],
+                        ),
+                      ),
+                      child: const Icon(Icons.brush_rounded, size: 20, color: Colors.white),
+                    ),
+                    title: Text('自定义主题工作室', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        custom != null
+                            ? '正在使用「${custom.name}」· 点击继续编辑或导出备份'
+                            : '自己设置背景与配色，上方预览下方调节，支持导出与备份',
+                        style: AppText.caption.copyWith(height: 1.4),
+                      ),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.faint),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ThemeStudioScreen())),
+                  ),
+                ]),
                 const SizedBox(height: 24),
                 _groupTitle('主题模式'),
                 _group([
@@ -204,7 +238,8 @@ class AppearanceScreen extends StatelessWidget {
 class _AppearancePreview extends StatelessWidget {
   final SettingsController settings;
   final AppAccent accent;
-  const _AppearancePreview({required this.settings, required this.accent});
+  final CustomTheme? custom;
+  const _AppearancePreview({required this.settings, required this.accent, this.custom});
 
   @override
   Widget build(BuildContext context) {
@@ -265,12 +300,14 @@ class _AppearancePreview extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${settings.themeMode.label} · ${accent.label}',
+                      custom != null ? '自定义主题 · ${custom!.name}' : '${settings.themeMode.label} · ${accent.label}',
                       style: AppText.h2.copyWith(color: titleColor, fontSize: 20, letterSpacing: 0.2),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isDark ? '当前为深色外观，夜间播放更安静' : '当前为浅色外观，明亮清爽',
+                      custom != null
+                          ? '背景 #${(custom!.bg & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()} · 主题色 #${(custom!.accent & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}'
+                          : (isDark ? '当前为深色外观，夜间播放更安静' : '当前为浅色外观，明亮清爽'),
                       style: TextStyle(fontSize: 12.5, color: subColor, fontWeight: FontWeight.w500, height: 1.45),
                     ),
                   ],

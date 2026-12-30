@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/track.dart';
+import '../services/error_log_service.dart';
 import '../services/library_controller.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
@@ -55,6 +56,11 @@ Future<int> addSelectedToFavorites(BuildContext context, List<Track> tracks, Set
   final chosen = tracks.where((t) => selectedIds.contains(t.id)).toList();
   if (chosen.isEmpty) return 0;
   final added = await library.addFavorites(chosen);
+  ErrorLogService.record(
+    ErrorLogCategory.multiSelect,
+    '批量收藏：选中 ${chosen.length} 首，成功加入 $added 首',
+    level: added > 0 ? 'info' : 'warn',
+  );
   if (context.mounted) {
     final msg = added > 0
         ? '已将 $added 首歌曲加入「我喜欢的音乐」'
