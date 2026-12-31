@@ -17,15 +17,28 @@ class AtomicIslandService {
 
   static bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static bool? _supported;
+
   /// True when the native side reports a built-in system island/live-capsule
-  /// capability for media playback.
+  /// capability for media playback. The result is cached for the session.
   static Future<bool> isSupported() async {
+    final cached = _supported;
+    if (cached != null) return cached;
     if (!isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('supportsAtomicIsland');
-      return res ?? false;
+      final value = res ?? false;
+      // Only cache a real answer from the native channel; a missing handler
+      // (e.g. unit tests) must not poison later checks.
+      _supported = value;
+      return value;
     } catch (_) {
       return false;
     }
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _supported = null;
   }
 }

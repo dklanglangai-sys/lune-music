@@ -48,6 +48,7 @@ class SettingsController extends ChangeNotifier {
   InterruptionPolicy _interruptionPolicy = InterruptionPolicy.pauseAndResume;
   String _serverUrl = '';
   bool _immersivePlayback = false;
+  ImmersiveAnimationStyle _immersiveAnimationStyle = ImmersiveAnimationStyle.off;
   bool _emotionVisualizerEnabled = false;
   bool _mediaNotificationEnabled = true;
   int _cacheSizeBytes = 1024 * 1024 * 1024; // 1 GB default
@@ -97,6 +98,7 @@ class SettingsController extends ChangeNotifier {
   String get serverUrl => _serverUrl;
   bool get hasServer => _serverUrl.trim().isNotEmpty;
   bool get immersivePlayback => _immersivePlayback;
+  ImmersiveAnimationStyle get immersiveAnimationStyle => _immersiveAnimationStyle;
   bool get emotionVisualizerEnabled => _emotionVisualizerEnabled;
   bool get mediaNotificationEnabled => _mediaNotificationEnabled;
   bool get atomicIslandEnabled => _atomicIslandEnabled;
@@ -212,6 +214,11 @@ class SettingsController extends ChangeNotifier {
       );
       _serverUrl = (loaded['serverUrl']?.toString() ?? '').trim();
       _immersivePlayback = loaded['immersivePlayback'] == true;
+      final immersiveAnim = loaded['immersiveAnimation']?.toString();
+      _immersiveAnimationStyle = ImmersiveAnimationStyle.values.firstWhere(
+        (e) => e.name == immersiveAnim,
+        orElse: () => ImmersiveAnimationStyle.off,
+      );
       _emotionVisualizerEnabled = loaded['emotionVisualizerEnabled'] == true;
       _mediaNotificationEnabled = loaded['mediaNotificationEnabled'] != false;
       _cacheSizeBytes = (loaded['cacheSizeBytes'] as num?)?.toInt() ?? (1024 * 1024 * 1024);
@@ -309,6 +316,7 @@ class SettingsController extends ChangeNotifier {
       'interruptionPolicy': _interruptionPolicy.name,
       'serverUrl': _serverUrl,
       'immersivePlayback': _immersivePlayback,
+      'immersiveAnimation': _immersiveAnimationStyle.name,
       'emotionVisualizerEnabled': _emotionVisualizerEnabled,
       'mediaNotificationEnabled': _mediaNotificationEnabled,
       'cacheSizeBytes': _cacheSizeBytes,
@@ -555,6 +563,13 @@ class SettingsController extends ChangeNotifier {
     }
     if (cleaned == _serverUrl) return;
     _serverUrl = cleaned;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setImmersiveAnimationStyle(ImmersiveAnimationStyle style) async {
+    if (_immersiveAnimationStyle == style) return;
+    _immersiveAnimationStyle = style;
     notifyListeners();
     await _persist();
   }

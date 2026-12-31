@@ -62,7 +62,7 @@ class RecentPlaysScreen extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: dark
-                ? [AppColors.bg, AppColors.bg]
+                ? [AppColors.bg, AppColors.bg, AppColors.bg]
                 : [const Color(0xFFF1ECFF), const Color(0xFFF8F6FF), AppColors.bg],
             stops: const [0.0, 0.42, 1.0],
           ),

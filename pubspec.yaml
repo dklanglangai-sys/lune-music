@@ -1,7 +1,7 @@
 name: local_music
 description: "Lune 音乐 — 本地音乐管理与播放，支持 MusicFree / LXMUSIC 数据源。"
 publish_to: 'none'
-version: 5.8.0+1000000009
+version: 5.8.1+1000000010
 
 environment:
   sdk: ^3.6.2

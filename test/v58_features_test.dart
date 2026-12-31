@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_music/models/app_settings.dart';
 import 'package:local_music/models/track.dart';
 import 'package:local_music/screens/now_playing_screen.dart';
 import 'package:local_music/screens/recent_plays_screen.dart';
@@ -18,6 +19,7 @@ import 'package:local_music/services/settings_controller.dart';
 import 'package:local_music/services/source_controller.dart';
 import 'package:local_music/services/stats_controller.dart';
 import 'package:local_music/services/storage_service.dart';
+import 'package:local_music/theme/app_theme.dart';
 import 'package:local_music/widgets/animated_lyrics.dart';
 import 'package:provider/provider.dart';
 
@@ -162,7 +164,7 @@ void main() {
       });
     }
 
-    testWidgets('landscape: cinematic layout, five controls only, lyric panel toggles', (tester) async {
+    testWidgets('landscape: cinematic layout, four controls only, lyric panel toggles', (tester) async {
       await prepare(tester, size: const Size(844, 390));
       await tester.pumpWidget(wrap(const NowPlayingScreen()));
       await tester.pump(const Duration(milliseconds: 350));
@@ -189,15 +191,20 @@ void main() {
       expect(controls.top, greaterThanOrEqualTo(scrubber.bottom - 1));
       expect(controls.bottom, lessThanOrEqualTo(screen.bottom));
 
-      // Allowed controls: favorite, download state, play/pause, queue, more.
-      expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget); // local track already downloaded
-      expect(find.byIcon(Icons.queue_music_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+      // Exactly four controls: 上一首 · 播放/暂停 · 下一首 · 收藏.
+      final controlsRow = find.byKey(const ValueKey('immersive-controls'));
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.skip_previous_rounded)), findsOneWidget);
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.skip_next_rounded)), findsOneWidget);
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.favorite_border_rounded)), findsOneWidget);
       expect(
         find.byIcon(Icons.pause_rounded).evaluate().isNotEmpty || find.byIcon(Icons.play_arrow_rounded).evaluate().isNotEmpty,
         isTrue,
       );
+      // Removed controls: download, queue, more, share, shuffle, repeat.
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.download_rounded)), findsNothing);
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.check_circle_rounded)), findsNothing);
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.queue_music_rounded)), findsNothing);
+      expect(find.descendant(of: controlsRow, matching: find.byIcon(Icons.more_horiz_rounded)), findsNothing);
 
       // Forbidden entries / duplicates on the playback page.
       expect(find.text('导出'), findsNothing);
@@ -208,10 +215,10 @@ void main() {
       expect(find.byIcon(Icons.repeat_one_rounded), findsNothing);
 
       // Lyrics hidden by default; the "词" button opens exactly one panel.
+      // Motion defaults to off, so the switch is immediate (no animation).
       expect(find.byType(AnimatedLyricsView), findsNothing);
       await tester.tap(find.byKey(const ValueKey('immersive-lyric-toggle')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('immersive-lyric-panel')), findsOneWidget);
       expect(find.byKey(const ValueKey('immersive-info')), findsNothing);
       expect(find.byType(AnimatedLyricsView), findsOneWidget);
@@ -245,8 +252,10 @@ void main() {
         expect(scrubber.top, greaterThan(title.bottom));
         expect(controls.top, greaterThan(scrubber.bottom));
         expect(controls.bottom, lessThanOrEqualTo(screen.bottom));
-        expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
-        expect(find.byIcon(Icons.queue_music_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.more_horiz_rounded), findsNothing);
+        expect(find.byIcon(Icons.queue_music_rounded), findsNothing);
         expect(find.text('导出'), findsNothing);
       }
 
@@ -304,6 +313,87 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('还没有正在播放的歌曲'), findsOneWidget);
       expect(find.text('返回'), findsOneWidget);
+    });
+
+    testWidgets('compact player top bar no longer shows a queue button', (tester) async {
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        await player.playQueue([sampleTrack]);
+        player.dismissError();
+      });
+      await tester.pumpWidget(wrap(const NowPlayingScreen()));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      final topbar = find.byKey(const ValueKey('np-topbar'));
+      expect(topbar, findsOneWidget);
+      expect(find.descendant(of: topbar, matching: find.byIcon(Icons.queue_music_rounded)), findsNothing);
+      expect(find.descendant(of: topbar, matching: find.byIcon(Icons.fullscreen_rounded)), findsOneWidget);
+    });
+
+    testWidgets('lyrics page opens without freezing (no recursive color getter crash)', (tester) async {
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        await player.playQueue([sampleTrack]);
+        player.dismissError();
+      });
+      await tester.pumpWidget(wrap(const NowPlayingScreen()));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('歌词'));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.byType(AnimatedLyricsView), findsOneWidget);
+    });
+
+    test('immersive motion is opt-in and defaults to off', () async {
+      expect(settings.immersiveAnimationStyle, ImmersiveAnimationStyle.off);
+      await settings.setImmersiveAnimationStyle(ImmersiveAnimationStyle.slide);
+      expect(settings.immersiveAnimationStyle, ImmersiveAnimationStyle.slide);
+      final reloaded = SettingsController(storage);
+      await reloaded.init();
+      expect(reloaded.immersiveAnimationStyle, ImmersiveAnimationStyle.slide);
+      await reloaded.setImmersiveAnimationStyle(ImmersiveAnimationStyle.off);
+      await reloaded.closeDatabase();
+      reloaded.dispose();
+    });
+
+    testWidgets('recent plays renders in dark theme without the gradient crash', (tester) async {
+      AppColors.apply(dark: true, accentId: 'purple');
+      addTearDown(() => AppColors.apply(dark: false, accentId: 'purple'));
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        stats.recordPlay(sampleTrack);
+      });
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<SettingsController>.value(value: settings),
+          ChangeNotifierProvider<ListeningStatsController>.value(value: stats),
+          ChangeNotifierProvider<LibraryController>.value(value: library),
+          ChangeNotifierProvider<PlayerController>.value(value: player),
+          ChangeNotifierProvider<DownloadController>.value(value: download),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const RecentPlaysScreen(),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      expect(find.text('最近播放'), findsWidgets);
+      expect(find.text('最近播放 · 1 首'), findsOneWidget);
+      expect(find.text('如果可以'), findsOneWidget);
+      expect(find.text('“音乐，记录每一个动人的瞬间”'), findsOneWidget);
     });
   });
 }

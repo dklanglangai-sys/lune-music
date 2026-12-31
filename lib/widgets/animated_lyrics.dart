@@ -74,7 +74,17 @@ class AnimatedLyricsView extends StatefulWidget {
   /// Forces light, high-contrast colors for dark cinematic surfaces (the
   /// immersive player's lyric overlay) regardless of the app theme.
   final bool onDark;
-  const AnimatedLyricsView({super.key, required this.player, this.showEmptyState = true, this.onDark = false});
+
+  /// Disables per-line motion (used by the immersive page when its animation
+  /// style is set to off) so the list stays completely static.
+  final bool reduceMotion;
+  const AnimatedLyricsView({
+    super.key,
+    required this.player,
+    this.showEmptyState = true,
+    this.onDark = false,
+    this.reduceMotion = false,
+  });
 
   @override
   State<AnimatedLyricsView> createState() => _AnimatedLyricsViewState();
@@ -184,6 +194,10 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
         return;
       }
       if ((_scroll.offset - target).abs() < 6) return;
+      if (widget.reduceMotion) {
+        _scroll.jumpTo(target);
+        return;
+      }
       _scroll.animateTo(target, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
     });
   }
@@ -192,7 +206,7 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
   Widget build(BuildContext context) {
     final player = context.watch<PlayerController>();
     final style = context.select<SettingsController, LyricAnimationStyle>((s) => s.lyricStyle);
-    final animate = context.select<SettingsController, bool>((s) => s.lyricAnimationEnabled);
+    final animate = context.select<SettingsController, bool>((s) => s.lyricAnimationEnabled) && !widget.reduceMotion;
     if (player.lyric != _raw || player.translation != _trans) {
       _parse();
     }
@@ -337,11 +351,11 @@ class _LyricLineTile extends StatelessWidget {
     this.onDark = false,
   });
 
-  Color get _ink => onDark ? const Color(0xFFF7F5FF) : _ink;
-  Color get _inkSoft => onDark ? const Color(0xFFDCD8F5) : _inkSoft;
-  Color get _accentDeep => onDark ? const Color(0xFFCFC2FF) : _accentDeep;
-  Color get _accentSoft => onDark ? const Color(0x33CFC2FF) : _accentSoft;
-  Color get _sub => onDark ? const Color(0xB8FFFFFF) : _sub;
+  Color get _ink => onDark ? const Color(0xFFF7F5FF) : AppColors.ink;
+  Color get _inkSoft => onDark ? const Color(0xFFDCD8F5) : AppColors.inkSoft;
+  Color get _accentDeep => onDark ? const Color(0xFFCFC2FF) : AppColors.accentDeep;
+  Color get _accentSoft => onDark ? const Color(0x33CFC2FF) : AppColors.accentSoft;
+  Color get _sub => onDark ? const Color(0xB8FFFFFF) : AppColors.sub;
 
   @override
   Widget build(BuildContext context) {

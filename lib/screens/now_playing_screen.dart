@@ -505,25 +505,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconCircleButton(
-                  icon: immersive ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                  size: 42,
-                  background: AppColors.glass(0.72),
-                  tooltip: immersive ? '退出沉浸式播放' : '沉浸式播放',
-                  onTap: () => _toggleImmersive(context.read<SettingsController>()),
-                ),
-                const SizedBox(width: 8),
-                IconCircleButton(
-                  icon: Icons.queue_music_rounded,
-                  size: 42,
-                  background: AppColors.glass(0.72),
-                  tooltip: '播放队列',
-                  onTap: () => _openQueueSheet(context, player),
-                ),
-              ],
+            child: IconCircleButton(
+              icon: immersive ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+              size: 42,
+              background: AppColors.glass(0.72),
+              tooltip: immersive ? '退出沉浸式播放' : '沉浸式播放',
+              onTap: () => _toggleImmersive(context.read<SettingsController>()),
             ),
           ),
         ],

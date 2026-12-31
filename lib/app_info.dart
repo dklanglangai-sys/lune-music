@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 class AppInfo {
   static const String name = 'LuneMusic';
   static const String displayName = 'Lune';
-  static const String version = '5.8.0';
+  static const String version = '5.8.1';
   static const String slogan = 'Feel the music. Live the moment.';
   static const String repoUrl = 'https://github.com/dklanglangai-sys/lune-music';
   static const String repoLabel = 'github.com/dklanglangai-sys/lune-music';

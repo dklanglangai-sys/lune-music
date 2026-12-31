@@ -143,6 +143,14 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _pickFailurePolicy(context, settings),
                   ),
                   _divider(),
+                  _ActionRow(
+                    icon: Icons.auto_awesome_motion_rounded,
+                    color: AppColors.purple,
+                    title: '沉浸式播放动画',
+                    subtitle: '${settings.immersiveAnimationStyle.label} · ${settings.immersiveAnimationStyle.description}',
+                    onTap: () => _pickImmersiveAnimation(context, settings),
+                  ),
+                  _divider(),
                   _SwitchRow(
                     icon: Icons.play_circle_outline_rounded,
                     color: AppColors.accent,
@@ -309,8 +317,8 @@ class SettingsScreen extends StatelessWidget {
                           context,
                           supported
                               ? '已开启原子岛：播放时由系统原子岛 / 实况窗显示'
-                              : '已开启原子岛同步：当前系统未检测到原子岛能力，将在支持的机型上由系统显示',
-                          success: supported,
+                              : '已开启原子岛同步：播放信息会发布到系统媒体面板，支持的机型将自动显示',
+                          success: true,
                         );
                       } else {
                         showLuneSnack(context, '已关闭原子岛');
@@ -860,6 +868,37 @@ Widget _iconBox(IconData icon, Color color) {
   );
 }
 
+
+Future<void> _pickImmersiveAnimation(BuildContext context, SettingsController settings) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withOpacity(0.32),
+    constraints: const BoxConstraints(maxWidth: 520),
+    builder: (ctx) => _OptionSheet<ImmersiveAnimationStyle>(
+      title: '沉浸式播放动画',
+      subtitle: '仅作用于沉浸式播放页；默认关闭，界面保持静止',
+      selected: settings.immersiveAnimationStyle,
+      options: ImmersiveAnimationStyle.values
+          .map((s) => (
+                value: s,
+                title: s.label,
+                subtitle: s.description,
+                icon: switch (s) {
+                  ImmersiveAnimationStyle.off => Icons.block_rounded,
+                  ImmersiveAnimationStyle.fade => Icons.gradient_rounded,
+                  ImmersiveAnimationStyle.slide => Icons.swipe_rounded,
+                  ImmersiveAnimationStyle.zoom => Icons.zoom_in_map_rounded,
+                },
+              ))
+          .toList(),
+      onSelected: (v) async {
+        await settings.setImmersiveAnimationStyle(v);
+        if (context.mounted) showLuneSnack(context, '沉浸式播放动画：${v.label}', success: true);
+      },
+    ),
+  );
+}
 
 Future<void> _pickFailurePolicy(BuildContext context, SettingsController settings) async {
   await showModalBottomSheet<void>(

@@ -6,28 +6,26 @@ import 'dart:ui' show ImageFilter, FontFeature;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/app_settings.dart';
 import '../models/track.dart';
 import '../services/artwork_loader.dart';
 import '../services/cover_palette.dart';
-import '../services/download_controller.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
+import '../services/settings_controller.dart';
 import '../utils/formatters.dart';
 import '../utils/lyric_parser.dart';
 import '../widgets/animated_lyrics.dart';
 import '../widgets/common.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/download_actions.dart';
-import '../widgets/queue_drawer.dart';
-import '../widgets/track_actions.dart';
 
 /// Immersive ("cinematic") playback page shown when `immersivePlayback` is on.
 ///
 /// Design: Premium Cinematic Music Player — deep blue / purple / black
 /// gradient derived from the current album cover, a blurred cover backdrop
 /// with a dark scrim, one large square cover (with a vinyl disc peeking out),
-/// minimal track info, a full-width progress bar and five controls only:
-/// 喜欢 · 下载 · 播放/暂停 · 播放队列 · 更多. Lyrics stay hidden by default and
+/// minimal track info, a full-width progress bar and four controls only:
+/// 上一首 · 播放/暂停 · 下一首 · 收藏. Lyrics stay hidden by default and
 /// are toggled from the top bar ("词"), sliding into the right column on
 /// landscape or the middle area on portrait. Exactly one lyric view is ever
 /// mounted.
@@ -142,6 +140,9 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
   @override
   Widget build(BuildContext context) {
     final track = widget.track;
+    // Motion is opt-in: the default (off) renders a completely static,
+    // flicker-free page without implicit transitions.
+    final motion = context.select<SettingsController, ImmersiveAnimationStyle>((s) => s.immersiveAnimationStyle);
     return Scaffold(
       backgroundColor: _palette.night,
       body: Stack(
@@ -152,8 +153,8 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
             child: LayoutBuilder(builder: (context, constraints) {
               final landscape = constraints.maxWidth >= constraints.maxHeight;
               return landscape
-                  ? _buildLandscape(context, constraints, track)
-                  : _buildPortrait(context, constraints, track);
+                  ? _buildLandscape(context, constraints, track, motion)
+                  : _buildPortrait(context, constraints, track, motion);
             }),
           ),
         ],
@@ -163,7 +164,7 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
 
   // ------------------------------------------------------------------ Shared
 
-  Widget _topBar(BuildContext context, {double scale = 1.0}) {
+  Widget _topBar(BuildContext context, {double scale = 1.0, ImmersiveAnimationStyle motion = ImmersiveAnimationStyle.off}) {
     final d = (44.0 * scale).clamp(40.0, 48.0).toDouble();
     return SizedBox(
       height: d,
@@ -180,6 +181,7 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
             diameter: d,
             active: _lyricsOpen,
             palette: _palette,
+            animate: motion != ImmersiveAnimationStyle.off,
             onTap: () => setState(() => _lyricsOpen = !_lyricsOpen),
           ),
           const SizedBox(width: 10),
@@ -194,37 +196,85 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
     );
   }
 
-  Widget _swapTransition(Widget child, Animation<double> animation) {
+  Widget _transitionFor(ImmersiveAnimationStyle motion, Widget child, Animation<double> animation) {
     final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-    return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: Tween<Offset>(begin: const Offset(0.04, 0), end: Offset.zero).animate(curved),
-        child: child,
+    switch (motion) {
+      case ImmersiveAnimationStyle.off:
+        return child;
+      case ImmersiveAnimationStyle.fade:
+        return FadeTransition(opacity: curved, child: child);
+      case ImmersiveAnimationStyle.slide:
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(begin: const Offset(0.04, 0), end: Offset.zero).animate(curved),
+            child: child,
+          ),
+        );
+      case ImmersiveAnimationStyle.zoom:
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+    }
+  }
+
+  /// Switches between the info column and the lyric panel. With motion off
+  /// (the default) the child swaps instantly with no animation at all.
+  Widget _contentSwitch({
+    required ImmersiveAnimationStyle motion,
+    required Alignment stackAlignment,
+    required Key key,
+    required Widget child,
+  }) {
+    if (motion == ImmersiveAnimationStyle.off) {
+      return KeyedSubtree(key: key, child: child);
+    }
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 280),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: stackAlignment,
+        fit: StackFit.expand,
+        children: [...previous, if (current != null) current],
       ),
+      transitionBuilder: (child, animation) => _transitionFor(motion, child, animation),
+      child: KeyedSubtree(key: key, child: child),
     );
   }
 
-  Widget _lyricPanel(BuildContext context) {
+  Widget _lyricPanel(ImmersiveAnimationStyle motion) {
     return SizedBox.expand(
-      child: _CinematicLyricPanel(player: _player, palette: _palette),
+      child: _CinematicLyricPanel(
+        player: _player,
+        palette: _palette,
+        reduceMotion: motion == ImmersiveAnimationStyle.off,
+      ),
     );
   }
 
   // --------------------------------------------------------------- Landscape
 
-  Widget _buildLandscape(BuildContext context, BoxConstraints c, Track track) {
+  Widget _buildLandscape(BuildContext context, BoxConstraints c, Track track, ImmersiveAnimationStyle motion) {
     final w = c.maxWidth;
     final h = c.maxHeight;
     final s = (h / 400.0).clamp(0.78, 1.35).toDouble();
     final padH = (w * 0.032).clamp(20.0, 56.0).toDouble();
     final padV = (h * 0.03).clamp(8.0, 24.0).toDouble();
+    final animate = motion != ImmersiveAnimationStyle.off;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(padH, padV * 0.5, padH, padV),
       child: Column(
         children: [
-          KeyedSubtree(key: const ValueKey('immersive-topbar'), child: _topBar(context, scale: s.clamp(0.92, 1.12))),
+          KeyedSubtree(
+            key: const ValueKey('immersive-topbar'),
+            child: _topBar(context, scale: s.clamp(0.92, 1.12), motion: motion),
+          ),
           const SizedBox(height: 2),
           Expanded(
             child: LayoutBuilder(builder: (context, body) {
@@ -247,26 +297,18 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
                   ),
                   SizedBox(width: (coverSize * 0.17) + (26.0 * s)),
                   Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 280),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      layoutBuilder: (current, previous) => Stack(
-                        alignment: Alignment.centerLeft,
-                        fit: StackFit.expand,
-                        children: [...previous, if (current != null) current],
-                      ),
-                      transitionBuilder: _swapTransition,
+                    child: _contentSwitch(
+                      motion: motion,
+                      stackAlignment: Alignment.centerLeft,
+                      key: _lyricsOpen ? const ValueKey('immersive-lyric-panel') : const ValueKey('immersive-info'),
                       child: _lyricsOpen
-                          ? KeyedSubtree(key: const ValueKey('immersive-lyric-panel'), child: _lyricPanel(context))
-                          : KeyedSubtree(
-                              key: const ValueKey('immersive-info'),
-                              child: _LandscapeInfo(
-                                track: track,
-                                player: _player,
-                                palette: _palette,
-                                scale: s,
-                              ),
+                          ? _lyricPanel(motion)
+                          : _LandscapeInfo(
+                              track: track,
+                              player: _player,
+                              palette: _palette,
+                              scale: s,
+                              animate: animate,
                             ),
                     ),
                   ),
@@ -277,16 +319,18 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
           SizedBox(height: 4 * s),
           KeyedSubtree(
             key: const ValueKey('immersive-scrubber'),
-            child: _CinematicScrubber(player: _player, palette: _palette, scale: s),
+            child: RepaintBoundary(child: _CinematicScrubber(player: _player, palette: _palette, scale: s)),
           ),
           SizedBox(height: 4 * s),
           KeyedSubtree(
             key: const ValueKey('immersive-controls'),
-            child: _CinematicControls(
-              track: track,
-              player: _player,
-              palette: _palette,
-              scale: s,
+            child: RepaintBoundary(
+              child: _CinematicControls(
+                track: track,
+                player: _player,
+                palette: _palette,
+                scale: s,
+              ),
             ),
           ),
         ],
@@ -296,56 +340,54 @@ class _ImmersivePlayerViewState extends State<ImmersivePlayerView> {
 
   // ---------------------------------------------------------------- Portrait
 
-  Widget _buildPortrait(BuildContext context, BoxConstraints c, Track track) {
+  Widget _buildPortrait(BuildContext context, BoxConstraints c, Track track, ImmersiveAnimationStyle motion) {
     final w = c.maxWidth;
     final h = c.maxHeight;
     final s = (w / 390.0).clamp(0.86, 1.18).toDouble();
     final coverSize = math.min(w * 0.60, math.min(h * 0.34, 320.0)).clamp(140.0, 320.0).toDouble();
+    final animate = motion != ImmersiveAnimationStyle.off;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
       child: Column(
         children: [
-          KeyedSubtree(key: const ValueKey('immersive-topbar'), child: _topBar(context, scale: s)),
+          KeyedSubtree(
+            key: const ValueKey('immersive-topbar'),
+            child: _topBar(context, scale: s, motion: motion),
+          ),
           const SizedBox(height: 2),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.center,
-                fit: StackFit.expand,
-                children: [...previous, if (current != null) current],
-              ),
-              transitionBuilder: _swapTransition,
+            child: _contentSwitch(
+              motion: motion,
+              stackAlignment: Alignment.center,
+              key: _lyricsOpen ? const ValueKey('immersive-lyric-panel') : const ValueKey('immersive-info'),
               child: _lyricsOpen
-                  ? KeyedSubtree(key: const ValueKey('immersive-lyric-panel'), child: _lyricPanel(context))
-                  : KeyedSubtree(
-                      key: const ValueKey('immersive-info'),
-                      child: _PortraitInfo(
-                        track: track,
-                        player: _player,
-                        palette: _palette,
-                        coverSize: coverSize,
-                        scale: s,
-                      ),
+                  ? _lyricPanel(motion)
+                  : _PortraitInfo(
+                      track: track,
+                      player: _player,
+                      palette: _palette,
+                      coverSize: coverSize,
+                      scale: s,
+                      animate: animate,
                     ),
             ),
           ),
           const SizedBox(height: 8),
           KeyedSubtree(
             key: const ValueKey('immersive-scrubber'),
-            child: _CinematicScrubber(player: _player, palette: _palette, scale: s),
+            child: RepaintBoundary(child: _CinematicScrubber(player: _player, palette: _palette, scale: s)),
           ),
           const SizedBox(height: 10),
           KeyedSubtree(
             key: const ValueKey('immersive-controls'),
-            child: _CinematicControls(
-              track: track,
-              player: _player,
-              palette: _palette,
-              scale: s,
+            child: RepaintBoundary(
+              child: _CinematicControls(
+                track: track,
+                player: _player,
+                palette: _palette,
+                scale: s,
+              ),
             ),
           ),
         ],
@@ -364,7 +406,11 @@ class _CinematicBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    return Stack(
+    // Isolated in its own repaint boundary: the blurred cover is rasterised
+    // once and never re-blurred by progress ticks or button presses, which is
+    // what caused the immersive page to flicker on device.
+    return RepaintBoundary(
+      child: Stack(
       fit: StackFit.expand,
       children: [
         DecoratedBox(
@@ -388,17 +434,14 @@ class _CinematicBackdrop extends StatelessWidget {
                 scale: 1.24,
                 child: ImageFiltered(
                   imageFilter: ImageFilter.blur(sigmaX: 44, sigmaY: 44, tileMode: TileMode.decal),
-                  child: Opacity(
-                    opacity: 0.78,
-                    child: Image.memory(
-                      bytes!,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                      cacheWidth: 360,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.low,
-                    ),
+                  child: Image.memory(
+                    bytes!,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    cacheWidth: 360,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
                   ),
                 ),
               ),
@@ -433,15 +476,16 @@ class _CinematicBackdrop extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                p.night.withOpacity(0.54),
-                p.night.withOpacity(0.18),
-                p.night.withOpacity(0.70),
+                p.night.withOpacity(0.58),
+                p.night.withOpacity(0.30),
+                p.night.withOpacity(0.74),
               ],
               stops: const [0.0, 0.46, 1.0],
             ),
           ),
         ),
       ],
+      ),
     );
   }
 }
@@ -479,7 +523,8 @@ class _CoverShowcase extends StatelessWidget {
   Widget build(BuildContext context) {
     final disc = size * 0.84;
     final radius = size * 0.055;
-    return SizedBox(
+    return RepaintBoundary(
+      child: SizedBox(
       width: size * 1.17,
       height: size,
       child: Stack(
@@ -526,6 +571,7 @@ class _CoverShowcase extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -612,7 +658,14 @@ class _LandscapeInfo extends StatelessWidget {
   final PlayerController player;
   final CoverPalette palette;
   final double scale;
-  const _LandscapeInfo({required this.track, required this.player, required this.palette, required this.scale});
+  final bool animate;
+  const _LandscapeInfo({
+    required this.track,
+    required this.player,
+    required this.palette,
+    required this.scale,
+    required this.animate,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -659,7 +712,7 @@ class _LandscapeInfo extends StatelessWidget {
                 _AccentUnderline(palette: palette, width: 44 * scale),
                 SizedBox(height: 14 * scale),
                 _TrackMetaLine(track: track, scale: scale),
-                _NowLyricLine(player: player, palette: palette, fontSize: 15.5 * scale, scale: scale),
+                _NowLyricLine(player: player, palette: palette, fontSize: 15.5 * scale, scale: scale, animate: animate),
                 _CinematicStatus(track: track, player: player, palette: palette, alignCenter: false),
               ],
             ),
@@ -676,12 +729,14 @@ class _PortraitInfo extends StatelessWidget {
   final CoverPalette palette;
   final double coverSize;
   final double scale;
+  final bool animate;
   const _PortraitInfo({
     required this.track,
     required this.player,
     required this.palette,
     required this.coverSize,
     required this.scale,
+    required this.animate,
   });
 
   @override
@@ -744,7 +799,14 @@ class _PortraitInfo extends StatelessWidget {
                 _AccentUnderline(palette: palette, width: 40 * scale),
                 SizedBox(height: 10 * scale),
                 _TrackMetaLine(track: track, scale: scale, center: true),
-                _NowLyricLine(player: player, palette: palette, fontSize: 14.5 * scale, scale: scale, center: true),
+                _NowLyricLine(
+                  player: player,
+                  palette: palette,
+                  fontSize: 14.5 * scale,
+                  scale: scale,
+                  center: true,
+                  animate: animate,
+                ),
                 _CinematicStatus(track: track, player: player, palette: palette, alignCenter: true),
                 const SizedBox(height: 8),
               ],
@@ -818,12 +880,14 @@ class _NowLyricLine extends StatefulWidget {
   final double fontSize;
   final double scale;
   final bool center;
+  final bool animate;
   const _NowLyricLine({
     required this.player,
     required this.palette,
     required this.fontSize,
     required this.scale,
     this.center = false,
+    this.animate = true,
   });
 
   @override
@@ -848,27 +912,27 @@ class _NowLyricLineState extends State<_NowLyricLine> {
     final idx = activeLyricIndex(_lines, player.position).clamp(0, _lines.length - 1);
     final text = _lines[idx].text.trim();
     if (text.isEmpty) return SizedBox(height: height);
+    final line = Text(
+      text,
+      key: ValueKey(text),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: widget.center ? TextAlign.center : TextAlign.start,
+      style: TextStyle(
+        fontSize: widget.fontSize,
+        fontWeight: FontWeight.w500,
+        height: 1.4,
+        letterSpacing: 0.2,
+        color: Colors.white.withOpacity(0.86),
+      ),
+    );
     return SizedBox(
       height: height,
       child: Align(
         alignment: widget.center ? Alignment.center : Alignment.centerLeft,
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          child: Text(
-            text,
-            key: ValueKey(text),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: widget.center ? TextAlign.center : TextAlign.start,
-            style: TextStyle(
-              fontSize: widget.fontSize,
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-              letterSpacing: 0.2,
-              color: Colors.white.withOpacity(0.86),
-            ),
-          ),
-        ),
+        child: widget.animate
+            ? AnimatedSwitcher(duration: const Duration(milliseconds: 240), child: line)
+            : line,
       ),
     );
   }
@@ -1039,20 +1103,30 @@ class _CinePillButton extends StatelessWidget {
 class _CinematicLyricPanel extends StatelessWidget {
   final PlayerController player;
   final CoverPalette palette;
-  const _CinematicLyricPanel({required this.player, required this.palette});
+  final bool reduceMotion;
+  const _CinematicLyricPanel({required this.player, required this.palette, this.reduceMotion = false});
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-        child: Container(
-          decoration: BoxDecoration(
-            color: palette.night.withOpacity(0.50),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: Colors.white.withOpacity(0.12)),
+    // A flat translucent surface over the already-blurred backdrop: no live
+    // BackdropFilter (which re-rasterises the whole page every frame and made
+    // the immersive page stutter / flicker on device).
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              palette.night.withOpacity(0.78),
+              Color.lerp(palette.night, palette.deep, 0.35)!.withOpacity(0.68),
+            ],
           ),
+          border: Border.all(color: Colors.white.withOpacity(0.12)),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(26),
           child: Column(
             children: [
               Padding(
@@ -1073,7 +1147,13 @@ class _CinematicLyricPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              Expanded(child: AnimatedLyricsView(player: player, onDark: true)),
+              Expanded(
+                child: AnimatedLyricsView(
+                  player: player,
+                  onDark: true,
+                  reduceMotion: reduceMotion,
+                ),
+              ),
             ],
           ),
         ),
@@ -1231,31 +1311,31 @@ class _CinematicControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final small = (46.0 * scale).clamp(40.0, 54.0).toDouble();
+    final side = (46.0 * scale).clamp(40.0, 54.0).toDouble();
     final play = (64.0 * scale).clamp(52.0, 76.0).toDouble();
-    final gap = (16.0 * scale).clamp(10.0, 22.0).toDouble();
+    final gap = (20.0 * scale).clamp(14.0, 28.0).toDouble();
+    // Immersive controls keep exactly four buttons:
+    // 上一首 · 播放/暂停 · 下一首 · 收藏/取消收藏.
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _FavoriteButton(track: track, palette: palette, diameter: small),
-        SizedBox(width: gap),
-        _DownloadButton(track: track, palette: palette, diameter: small),
+        _CineCircleButton(
+          icon: Icons.skip_previous_rounded,
+          diameter: side,
+          tooltip: '上一首',
+          onTap: () => player.previous(),
+        ),
         SizedBox(width: gap),
         _CinePlayPauseButton(player: player, palette: palette, diameter: play),
         SizedBox(width: gap),
         _CineCircleButton(
-          icon: Icons.queue_music_rounded,
-          diameter: small,
-          tooltip: '播放队列',
-          onTap: () => openQueueDrawer(context),
+          icon: Icons.skip_next_rounded,
+          diameter: side,
+          tooltip: '下一首',
+          onTap: () => player.next(),
         ),
         SizedBox(width: gap),
-        _CineCircleButton(
-          icon: Icons.more_horiz_rounded,
-          diameter: small,
-          tooltip: '更多',
-          onTap: () => showTrackActions(context, track, allowExport: false),
-        ),
+        _FavoriteButton(track: track, palette: palette, diameter: side),
       ],
     );
   }
@@ -1306,50 +1386,62 @@ class _LyricToggleButton extends StatelessWidget {
   final double diameter;
   final bool active;
   final CoverPalette palette;
+  final bool animate;
   final VoidCallback onTap;
   const _LyricToggleButton({
     required this.diameter,
     required this.active,
     required this.palette,
+    required this.animate,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final decoration = BoxDecoration(
+      shape: BoxShape.circle,
+      color: active ? null : Colors.white.withOpacity(0.10),
+      gradient: active ? palette.accentGradient : null,
+      border: active ? null : Border.all(color: Colors.white.withOpacity(0.16), width: 1),
+      boxShadow: [
+        BoxShadow(
+          color: active ? palette.primary.withOpacity(0.45) : Colors.black.withOpacity(0.16),
+          blurRadius: active ? 18 : 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+    final label = Text(
+      '词',
+      style: TextStyle(
+        fontSize: diameter * 0.42,
+        fontWeight: FontWeight.w800,
+        height: 1,
+        color: Colors.white,
+      ),
+    );
     return Tooltip(
       message: active ? '关闭歌词' : '显示歌词',
       child: ScaleTap(
         key: const ValueKey('immersive-lyric-toggle'),
         onTap: onTap,
         pressedScale: 0.9,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          width: diameter,
-          height: diameter,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: active ? null : Colors.white.withOpacity(0.10),
-            gradient: active ? palette.accentGradient : null,
-            border: active ? null : Border.all(color: Colors.white.withOpacity(0.16), width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: active ? palette.primary.withOpacity(0.45) : Colors.black.withOpacity(0.16),
-                blurRadius: active ? 18 : 12,
-                offset: const Offset(0, 4),
+        child: animate
+            ? AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                width: diameter,
+                height: diameter,
+                alignment: Alignment.center,
+                decoration: decoration,
+                child: label,
+              )
+            : Container(
+                width: diameter,
+                height: diameter,
+                alignment: Alignment.center,
+                decoration: decoration,
+                child: label,
               ),
-            ],
-          ),
-          child: Text(
-            '词',
-            style: TextStyle(
-              fontSize: diameter * 0.42,
-              fontWeight: FontWeight.w800,
-              height: 1,
-              color: Colors.white,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1372,78 +1464,6 @@ class _FavoriteButton extends StatelessWidget {
       foreground: isFav ? const Color(0xFFFF6B95) : Colors.white,
       background: isFav ? const Color(0x33FF6B95) : null,
       onTap: () => library.toggleFavorite(track),
-    );
-  }
-}
-
-/// Download action for the immersive controls. Local songs are already on the
-/// device: they show the downloaded state and never expose an "导出" entry.
-class _DownloadButton extends StatelessWidget {
-  final Track track;
-  final CoverPalette palette;
-  final double diameter;
-  const _DownloadButton({required this.track, required this.palette, required this.diameter});
-
-  @override
-  Widget build(BuildContext context) {
-    DownloadController? download;
-    LibraryController? library;
-    try {
-      download = context.watch<DownloadController>();
-    } catch (_) {
-      download = null;
-    }
-    try {
-      library = context.watch<LibraryController>();
-    } catch (_) {
-      library = null;
-    }
-    if (track.isLocal) {
-      return _CineCircleButton(
-        icon: Icons.check_circle_rounded,
-        diameter: diameter,
-        tooltip: '已下载',
-        foreground: const Color(0xFF6BE3A3),
-        background: const Color(0x336BE3A3),
-        onTap: () => showLuneSnack(
-          context,
-          '正在播放本地音乐，无需下载',
-          success: true,
-          icon: Icons.offline_pin_rounded,
-        ),
-      );
-    }
-    final downloaded = download != null && download.isDownloaded(track, library);
-    if (downloaded) {
-      return _CineCircleButton(
-        icon: Icons.check_circle_rounded,
-        diameter: diameter,
-        tooltip: '已下载',
-        foreground: const Color(0xFF6BE3A3),
-        background: const Color(0x336BE3A3),
-        onTap: () => showLuneSnack(
-          context,
-          '「${track.title}」已下载到本地，播放时会优先使用本地文件',
-          success: true,
-          icon: Icons.download_done_rounded,
-        ),
-      );
-    }
-    final active = download != null && download.tasks.any((t) => t.isUnfinished && DownloadController.sameSong(t.track, track));
-    if (active) {
-      return _CineCircleButton(
-        icon: Icons.downloading_rounded,
-        diameter: diameter,
-        tooltip: '下载中',
-        foreground: palette.highlight,
-        onTap: () => showDownloadDialog(context, track),
-      );
-    }
-    return _CineCircleButton(
-      icon: Icons.download_rounded,
-      diameter: diameter,
-      tooltip: '下载到本地',
-      onTap: () => showDownloadDialog(context, track),
     );
   }
 }

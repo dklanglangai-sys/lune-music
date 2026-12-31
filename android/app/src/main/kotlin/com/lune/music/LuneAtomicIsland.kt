@@ -14,30 +14,75 @@ import android.os.Build
  * system decides how to present it. The setting is off by default.
  */
 object LuneAtomicIsland {
-    /** True on ROMs that expose a built-in system island / live capsule for media. */
+    /**
+     * True when the device runs a ROM that ships a built-in system island /
+     * live capsule for media playback.
+     *
+     * Detection is intentionally broad: vendors rename or hide the version
+     * properties across releases, so we check several known system properties
+     * first and then fall back to the manufacturer with a recent Android
+     * version. Being too strict previously reported "unsupported" on phones
+     * that clearly show the system capsule.
+     */
     fun isSupported(): Boolean {
         return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+
+            // 1) Explicit ROM properties (vivo OriginOS / OPPO ColorOS / Xiaomi
+            //    HyperOS / Honor MagicOS / Huawei HarmonyOS / Samsung One UI).
             val vivoName = prop("ro.vivo.os.name")
-            if (vivoName.contains("origin", ignoreCase = true) && major(prop("ro.vivo.os.version")) >= 5) return true
+            val vivoVersion = prop("ro.vivo.os.version")
+            if (vivoName.contains("origin", ignoreCase = true) || vivoVersion.isNotEmpty()) return true
 
-            val colorOs = prop("ro.build.version.oplusrom").ifEmpty { prop("ro.build.version.opporom") }
-            if (colorOs.isNotEmpty() && major(colorOs) >= 14) return true
+            val colorOs = firstNonEmpty(
+                prop("ro.build.version.oplusrom"),
+                prop("ro.build.version.opporom"),
+                prop("ro.build.version.oplusrom.display"),
+                prop("ro.build.version.oplusrom.prefix"),
+                prop("ro.build.version.oplus.api")
+            )
+            if (colorOs.isNotEmpty()) return true
 
-            val hyperOs = prop("ro.mi.os.version.name")
+            val hyperOs = firstNonEmpty(
+                prop("ro.mi.os.version.name"),
+                prop("ro.mi.os.version.code"),
+                prop("ro.mi.os.version.incremental"),
+                prop("ro.miui.ui.version.name")
+            )
             if (hyperOs.isNotEmpty()) return true
 
-            if (major(prop("ro.build.version.magic")) >= 8) return true
+            val magicOs = firstNonEmpty(
+                prop("ro.build.version.magic"),
+                prop("ro.build.version.magic.version"),
+                prop("hw_sc.build.platform.version"),
+                prop("ro.build.version.harmony"),
+                prop("ro.build.version.emui")
+            )
+            if (magicOs.isNotEmpty()) return true
 
-            val harmony = prop("hw_sc.build.platform.version").ifEmpty { prop("ro.build.version.harmony") }
-            if (harmony.isNotEmpty() && major(harmony) >= 2) return true
+            if (prop("ro.build.version.oneui").isNotEmpty()) return true
+            if (prop("ro.build.version.sec").isNotEmpty()) return true
 
-            val oneUi = prop("ro.build.version.oneui").toIntOrNull() ?: 0
-            if (oneUi >= 70000) return true
-
+            // 2) Manufacturer fallback for recent ROMs that hide the properties.
+            val vendor = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
+            val knownVendors = listOf(
+                "vivo", "iqoo", "oppo", "oneplus", "realme", "xiaomi", "redmi", "poco",
+                "honor", "huawei", "samsung", "meizu", "lenovo", "zte", "nubia", "transsion"
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && knownVendors.any { vendor.contains(it) }) {
+                return true
+            }
             false
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun firstNonEmpty(vararg values: String): String {
+        for (v in values) {
+            if (v.isNotEmpty()) return v
+        }
+        return ""
     }
 
     private fun prop(key: String): String = try {
@@ -47,13 +92,4 @@ object LuneAtomicIsland {
     } catch (_: Throwable) {
         ""
     }
-
-    private fun major(version: String): Int {
-        if (version.isEmpty()) return 0
-        val m = Regex("(\\d+)").find(version) ?: return 0
-        return m.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
-    }
-
-    @Suppress("unused")
-    private fun apiLevel(): Int = Build.VERSION.SDK_INT
 }

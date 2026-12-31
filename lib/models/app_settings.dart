@@ -387,6 +387,38 @@ const int kMinDesktopLyricMaxLines = 1;
 const int kMaxDesktopLyricMaxLines = 5;
 
 /// Horizontal alignment of the desktop lyric overlay text.
+/// Transition / motion style of the immersive playback page.
+/// Defaults to [off] so the page stays completely calm and flicker-free.
+enum ImmersiveAnimationStyle { off, fade, slide, zoom }
+
+extension ImmersiveAnimationStyleX on ImmersiveAnimationStyle {
+  String get label {
+    switch (this) {
+      case ImmersiveAnimationStyle.off:
+        return '关闭（默认）';
+      case ImmersiveAnimationStyle.fade:
+        return '淡入淡出';
+      case ImmersiveAnimationStyle.slide:
+        return '滑动';
+      case ImmersiveAnimationStyle.zoom:
+        return '缩放';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case ImmersiveAnimationStyle.off:
+        return '不播放过渡动画，界面保持静止，最省电也最流畅';
+      case ImmersiveAnimationStyle.fade:
+        return '切换歌词与信息时柔和淡入淡出';
+      case ImmersiveAnimationStyle.slide:
+        return '切换时从侧面轻滑进入';
+      case ImmersiveAnimationStyle.zoom:
+        return '切换时轻微缩放进入';
+    }
+  }
+}
+
 enum LyricAlignH { left, center, right }
 
 extension LyricAlignHX on LyricAlignH {
