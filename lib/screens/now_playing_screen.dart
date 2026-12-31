@@ -192,28 +192,35 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [tintA, tintB, AppColors.isDark ? const Color(0xFF0B0B10) : const Color(0xFFF7F7F9)],
-                  stops: const [0.0, 0.52, 1.0],
-                ),
-              ),
-            ),
-          ),
-          Positioned(top: -140, right: -110, child: _Glow(color: palette[0].withOpacity(0.34), size: 380)),
-          Positioned(bottom: -160, left: -120, child: _Glow(color: palette[1].withOpacity(0.28), size: 420)),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: IgnorePointer(
-              child: SizedBox(
-                height: 150,
-                width: double.infinity,
-                child: CustomPaint(painter: _WaveBackdropPainter()),
+            child: RepaintBoundary(
+              child: Stack(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [tintA, tintB, AppColors.isDark ? const Color(0xFF0B0B10) : const Color(0xFFF7F7F9)],
+                        stops: const [0.0, 0.52, 1.0],
+                      ),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                  Positioned(top: -140, right: -110, child: _Glow(color: palette[0].withOpacity(0.34), size: 380)),
+                  Positioned(bottom: -160, left: -120, child: _Glow(color: palette[1].withOpacity(0.28), size: 420)),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: SizedBox(
+                        height: 150,
+                        width: double.infinity,
+                        child: CustomPaint(painter: _WaveBackdropPainter()),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -433,20 +440,19 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
+  /// Static translucent panel. A live [BackdropFilter] over the full page made
+  /// swiping to the lyrics page stutter on device (the blur re-rasterised on
+  /// every frame of the page transition), so this uses a plain painted surface
+  /// with a repaint boundary instead.
   Widget _frostedPanel({required Widget child, double radius = 28, double opacity = 0.58}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.glass(opacity),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: AppColors.glassBorder),
-          ),
-          child: child,
-        ),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.glass(opacity),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: AppColors.glassBorder),
       ),
+      clipBehavior: Clip.antiAlias,
+      child: RepaintBoundary(child: child),
     );
   }
 
@@ -464,12 +470,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           child: PageView(
             controller: _pageController,
             onPageChanged: (i) => setState(() => _page = i),
-            // Swiping is opt-in: only the cover artwork accepts a right swipe
-            // (and the lyrics page accepts a left swipe back).
-            physics: const NeverScrollableScrollPhysics(),
+            // Full-screen horizontal swipe: drag anywhere on the player page to
+            // slide to the lyrics page, and swipe back from anywhere on lyrics.
+            pageSnapping: true,
             children: [
-              _buildCompactPlayerPage(context, player, track, constraints, horizontal),
-              _buildCompactLyricsPage(context, player, track, constraints, horizontal),
+              RepaintBoundary(child: _buildCompactPlayerPage(context, player, track, constraints, horizontal)),
+              RepaintBoundary(child: _buildCompactLyricsPage(context, player, track, constraints, horizontal)),
             ],
           ),
         ),
@@ -611,10 +617,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             left: 2,
             child: _sparkleDot(5, AppColors.accentWarm.withOpacity(0.45)),
           ),
-          _CoverSwipeArea(
-            onSwipeLeft: _openLyrics,
-            child: _artwork(track, player, artSize),
-          ),
+          _artwork(track, player, artSize),
         ],
       ),
     );
@@ -699,9 +702,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   Widget _buildCompactLyricsPage(BuildContext context, PlayerController player, Track track, BoxConstraints constraints, double horizontal) {
     final lyricOn = context.select<SettingsController, bool>((s) => s.lyricAnimationEnabled);
     final style = context.select<SettingsController, LyricAnimationStyle>((s) => s.lyricStyle);
-    return _BackSwipeArea(
-      onSwipeRight: _backToCover,
-      child: Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 8),
       child: Column(
         children: [
@@ -728,9 +729,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.swipe_right_rounded, size: 15, color: AppColors.faint),
+                  Icon(Icons.swipe_rounded, size: 15, color: AppColors.faint),
                   const SizedBox(width: 4),
-                  Text('右滑返回封面', style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
+                  Text('左右滑动切换', style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
                 ],
               ),
             ],
@@ -744,7 +745,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           _controls(context, player, large: false),
         ],
-      ),
       ),
     );
   }
@@ -866,93 +866,6 @@ class _BreathingCover extends StatelessWidget {
       duration: const Duration(milliseconds: 500),
       curve: Curves.easeOutCubic,
       child: CoverArt(track: track, artworkUrl: artworkUrl, size: size, radius: size * 0.075, shadow: true),
-    );
-  }
-}
-
-/// Detects a left swipe starting on the album artwork only, opening the lyrics.
-class _CoverSwipeArea extends StatefulWidget {
-  final VoidCallback onSwipeLeft;
-  final Widget child;
-  const _CoverSwipeArea({required this.onSwipeLeft, required this.child});
-
-  @override
-  State<_CoverSwipeArea> createState() => _CoverSwipeAreaState();
-}
-
-class _CoverSwipeAreaState extends State<_CoverSwipeArea> {
-  double _dx = 0;
-  double _pull = 0;
-
-  void _reset() {
-    if (_dx != 0 || _pull != 0) {
-      setState(() {
-        _dx = 0;
-        _pull = 0;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (_) {
-        _dx = 0;
-        _pull = 0;
-      },
-      onHorizontalDragUpdate: (d) {
-        // Use delta.dx directly: primaryDelta can be null while the vertical
-        // scroll view competes for the gesture, which silently disabled the
-        // swipe entirely.
-        _dx += d.delta.dx;
-        // Follow a leftward (open-lyrics) drag with a gentle rubber band so
-        // the user sees the artwork respond immediately.
-        final nextPull = _dx < 0 ? (_dx * 0.18).clamp(-26.0, 0.0) : 0.0;
-        if ((nextPull - _pull).abs() > 0.4) setState(() => _pull = nextPull);
-      },
-      onHorizontalDragEnd: (d) {
-        final velocity = d.velocity.pixelsPerSecond.dx;
-        final shouldOpen = _dx < -48 || velocity < -220;
-        _reset();
-        if (shouldOpen) widget.onSwipeLeft();
-      },
-      onHorizontalDragCancel: _reset,
-      child: Transform.translate(
-        offset: Offset(_pull, 0),
-        child: widget.child,
-      ),
-    );
-  }
-}
-
-/// Detects a right swipe on the lyrics page to return to the cover page.
-class _BackSwipeArea extends StatefulWidget {
-  final VoidCallback onSwipeRight;
-  final Widget child;
-  const _BackSwipeArea({required this.onSwipeRight, required this.child});
-
-  @override
-  State<_BackSwipeArea> createState() => _BackSwipeAreaState();
-}
-
-class _BackSwipeAreaState extends State<_BackSwipeArea> {
-  double _dx = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) => _dx = 0,
-      onHorizontalDragUpdate: (d) => _dx += d.delta.dx,
-      onHorizontalDragEnd: (d) {
-        final velocity = d.velocity.pixelsPerSecond.dx;
-        final shouldBack = _dx > 48 || velocity > 220;
-        _dx = 0;
-        if (shouldBack) widget.onSwipeRight();
-      },
-      onHorizontalDragCancel: () => _dx = 0,
-      child: widget.child,
     );
   }
 }

@@ -81,6 +81,7 @@ class SettingsController extends ChangeNotifier {
   String? _customThemeId;
   bool _errorLogEnabled = false;
   bool _atomicIslandEnabled = false;
+  int _recentPlaysRetentionDays = 1;
   bool _loaded = false;
 
   AppThemeMode get themeMode => _themeMode;
@@ -102,6 +103,9 @@ class SettingsController extends ChangeNotifier {
   bool get emotionVisualizerEnabled => _emotionVisualizerEnabled;
   bool get mediaNotificationEnabled => _mediaNotificationEnabled;
   bool get atomicIslandEnabled => _atomicIslandEnabled;
+
+  /// How many calendar days of recent-play history are kept / shown (1 = today).
+  int get recentPlaysRetentionDays => _recentPlaysRetentionDays;
   int get cacheSizeBytes => _cacheSizeBytes;
   bool get autoPlayOnLaunch => _autoPlayOnLaunch;
   LocalSongSort get localSongSort => _localSongSort;
@@ -279,6 +283,7 @@ class SettingsController extends ChangeNotifier {
       if (loaded['atomicIslandEnabled'] is bool) {
         _atomicIslandEnabled = loaded['atomicIslandEnabled'] == true;
       }
+      _recentPlaysRetentionDays = ((loaded['recentPlaysRetentionDays'] as num?)?.toInt() ?? 1).clamp(1, 30);
       final themesRaw = loaded['customThemes'];
       if (themesRaw is List) {
         final list = <CustomTheme>[];
@@ -345,6 +350,7 @@ class SettingsController extends ChangeNotifier {
       'desktopLyricAlignV': _desktopLyricAlignV.name,
       'errorLogEnabled': _errorLogEnabled,
       'atomicIslandEnabled': _atomicIslandEnabled,
+      'recentPlaysRetentionDays': _recentPlaysRetentionDays,
       'customThemes': _customThemes.map((t) => t.toJson()).toList(),
       'customThemeId': _customThemeId ?? '',
     }));
@@ -468,6 +474,16 @@ class SettingsController extends ChangeNotifier {
   Future<void> setDesktopLyricAlignV(LyricAlignV value) async {
     if (_desktopLyricAlignV == value) return;
     _desktopLyricAlignV = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  // ----------------------------------------------------------- Recent history
+  /// Sets how many calendar days of recent plays are kept (1 = today only).
+  Future<void> setRecentPlaysRetentionDays(int days) async {
+    final next = days.clamp(1, 30);
+    if (_recentPlaysRetentionDays == next) return;
+    _recentPlaysRetentionDays = next;
     notifyListeners();
     await _persist();
   }

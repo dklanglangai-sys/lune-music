@@ -406,6 +406,16 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   _divider(),
                   _ActionRow(
+                    icon: Icons.date_range_rounded,
+                    color: AppColors.blue,
+                    title: '最近播放保留天数',
+                    subtitle: settings.recentPlaysRetentionDays <= 1
+                        ? '默认只保留最近 1 天（今天）的记录'
+                        : '保留最近 ${settings.recentPlaysRetentionDays} 天的记录',
+                    onTap: () => _pickRecentRetention(context, settings, stats),
+                  ),
+                  _divider(),
+                  _ActionRow(
                     icon: Icons.sd_storage_rounded,
                     color: const Color(0xFF7C5CFC),
                     title: '歌曲缓存',
@@ -868,6 +878,35 @@ Widget _iconBox(IconData icon, Color color) {
   );
 }
 
+
+Future<void> _pickRecentRetention(BuildContext context, SettingsController settings, ListeningStatsController stats) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withOpacity(0.32),
+    constraints: const BoxConstraints(maxWidth: 520),
+    builder: (ctx) => _OptionSheet<int>(
+      title: '最近播放保留天数',
+      subtitle: '更早的记录会被自动清理，不在最近播放中显示',
+      selected: settings.recentPlaysRetentionDays,
+      options: const [1, 2, 3, 5, 7, 14, 30]
+          .map((d) => (
+                value: d,
+                title: d == 1 ? '1 天（默认）' : '$d 天',
+                subtitle: d == 1 ? '只显示今天的播放记录' : '显示最近 $d 天内的播放记录',
+                icon: d == 1 ? Icons.today_rounded : Icons.date_range_rounded,
+              ))
+          .toList(),
+      onSelected: (v) async {
+        await settings.setRecentPlaysRetentionDays(v);
+        stats.setRecentRetentionDays(v);
+        if (context.mounted) {
+          showLuneSnack(context, v == 1 ? '最近播放只保留今天的记录' : '最近播放将保留最近 $v 天的记录', success: true);
+        }
+      },
+    ),
+  );
+}
 
 Future<void> _pickImmersiveAnimation(BuildContext context, SettingsController settings) async {
   await showModalBottomSheet<void>(

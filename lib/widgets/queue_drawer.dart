@@ -198,8 +198,10 @@ class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
     final topInset = MediaQuery.paddingOf(context).top;
     // Rebuild only when the queue / playback state actually changes, never on
     // per-second position ticks.
+    // Include the playback mode so the mode bar and header icon stay in sync
+    // the instant the user switches between sequential / repeat / shuffle.
     context.select<PlayerController, String>(
-      (p) => '${p.queue.length}|${p.currentIndex}|${p.current?.id}|${p.isPlaying}|${p.isLoading}',
+      (p) => '${p.queue.length}|${p.currentIndex}|${p.current?.id}|${p.isPlaying}|${p.isLoading}|${p.repeat.name}|${p.shuffle}',
     );
     final player = context.read<PlayerController>();
     final library = context.watch<LibraryController>();
@@ -451,10 +453,15 @@ class _QueueModeOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = AppColors.accent;
     final fg = selected ? accent : AppColors.sub;
-    return ScaleTap(
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: ScaleTap(
       onTap: onTap,
       pressedScale: 0.96,
       child: AnimatedContainer(
+        key: ValueKey('queue-mode-$label'),
         duration: const Duration(milliseconds: 180),
         height: double.infinity,
         decoration: BoxDecoration(
@@ -480,6 +487,7 @@ class _QueueModeOption extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

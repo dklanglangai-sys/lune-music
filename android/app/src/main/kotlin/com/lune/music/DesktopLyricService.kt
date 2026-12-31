@@ -21,6 +21,7 @@ import android.view.ScaleGestureDetector
 import android.view.WindowManager
 import android.widget.TextView
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -43,6 +44,7 @@ class DesktopLyricService : Service() {
     private var baseFontSizeSp = 22f
     private var hasSavedPosition = false
     private var lastAlignV = "center"
+    private var windowWidth = 0
 
     private var dragging = false
     private var scaling = false
@@ -158,12 +160,17 @@ class DesktopLyricService : Service() {
         }
         applyTextSize()
         val metrics = resources.displayMetrics
-        tv.maxWidth = max(dp(160), metrics.widthPixels - dp(32))
+        // Fixed-width lyric band so left / center / right alignment always has
+        // a stable width to align against, even when there is only one short
+        // line of lyrics. The band is nearly screen-wide on phones and capped
+        // on tablets / landscape screens.
+        val targetWidth = min(metrics.widthPixels - dp(32), dp(420)).coerceAtLeast(dp(160))
+        windowWidth = targetWidth
 
         val existing = params
         if (existing == null) {
             val newParams = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                targetWidth,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
@@ -173,11 +180,13 @@ class DesktopLyricService : Service() {
                 PixelFormat.TRANSLUCENT
             )
             newParams.gravity = Gravity.TOP or Gravity.START
+            val maxX = max(0, metrics.widthPixels - targetWidth)
             if (hasSavedPosition) {
-                newParams.x = prefs?.getInt(KEY_X, 0) ?: 0
-                newParams.y = prefs?.getInt(KEY_Y, 0) ?: 0
+                newParams.x = (prefs?.getInt(KEY_X, 0) ?: 0).coerceIn(0, maxX)
+                newParams.y = (prefs?.getInt(KEY_Y, 0) ?: 0).coerceAtLeast(0)
             } else {
-                newParams.x = dp(20)
+                // Default: horizontally centred band near the lower third.
+                newParams.x = maxX / 2
                 newParams.y = defaultY(lastAlignV, metrics.heightPixels)
             }
             try {
@@ -185,8 +194,18 @@ class DesktopLyricService : Service() {
                 params = newParams
             } catch (_: Throwable) {
             }
+        } else if (existing.width != targetWidth) {
+            // Screen rotated or density changed: keep the band's width in sync
+            // and keep the lyric on screen.
+            existing.width = targetWidth
+            existing.x = existing.x.coerceIn(0, max(0, metrics.widthPixels - targetWidth))
+            try {
+                wm.updateViewLayout(tv, existing)
+                params = existing
+            } catch (_: Throwable) {
+            }
         }
-        // Position is intentionally left untouched on updates so the user's
+        // Position is otherwise left untouched on updates so the user's
         // dragged position stays fixed while the lyrics scroll.
     }
 
@@ -215,7 +234,8 @@ class DesktopLyricService : Service() {
             MotionEvent.ACTION_MOVE -> {
                 if (!scaling && event.pointerCount == 1 && dragging) {
                     val metrics = resources.displayMetrics
-                    val maxX = max(0, metrics.widthPixels - tv.width)
+                    val contentWidth = if (tv.width > 0) tv.width else windowWidth
+                    val maxX = max(0, metrics.widthPixels - contentWidth)
                     val maxY = max(0, metrics.heightPixels - tv.height)
                     p.x = (downX + (event.rawX - downRawX)).roundToInt().coerceIn(0, maxX)
                     p.y = (downY + (event.rawY - downRawY)).roundToInt().coerceIn(0, maxY)

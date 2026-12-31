@@ -130,6 +130,7 @@ void main() {
 
       await stats.persist();
       final reloaded = ListeningStatsController(storage);
+      reloaded.clock = () => DateTime(2026, 12, 28, 20);
       await reloaded.init();
       expect(reloaded.recentPlays.length, 2);
       expect(reloaded.recentPlays.first.track.id, 'a');
@@ -141,6 +142,8 @@ void main() {
     test('recent plays are recorded per day: same song once a day, kept across days', () {
       final a = track('a', '花海');
       final b = track('b', '晴天');
+      // Cross-day history requires a retention window larger than the default 1 day.
+      stats.setRecentRetentionDays(7);
       stats.clock = () => DateTime(2026, 12, 27, 9);
       stats.recordPlay(a);
       stats.recordPlay(a);

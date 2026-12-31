@@ -419,6 +419,14 @@ extension ImmersiveAnimationStyleX on ImmersiveAnimationStyle {
   }
 }
 
+/// Whether the audio-focus request should allow other apps to duck us.
+/// Needed by the "降低音量" interruption policy and by simultaneous playback;
+/// otherwise Android only grants exclusive focus and never delivers a
+/// can-duck focus loss.
+bool allowsAudioDuckFocus({required bool allowOtherMusic, required InterruptionPolicy policy}) {
+  return allowOtherMusic || policy == InterruptionPolicy.duck;
+}
+
 enum LyricAlignH { left, center, right }
 
 extension LyricAlignHX on LyricAlignH {

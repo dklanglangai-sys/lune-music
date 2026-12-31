@@ -83,9 +83,10 @@ Future<void> main() async {
   final stats = ListeningStatsController(storage);
   final library = LibraryController(storage, database: database);
   final sources = SourceController(storage);
-  // Keep the resolver timeout in sync with the user's「等待加载秒数」setting.
+  // Keep resolver timeout + recent-play retention in sync with settings.
   void syncResolveTimeout() {
     sources.resolveTimeout = Duration(seconds: settings.loadTimeoutSeconds);
+    stats.setRecentRetentionDays(settings.recentPlaysRetentionDays);
   }
 
   syncResolveTimeout();

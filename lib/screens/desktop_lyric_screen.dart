@@ -195,6 +195,49 @@ class _DesktopLyricScreenState extends State<DesktopLyricScreen> {
                       children: [
                         Row(
                           children: [
+                            _iconBox(Icons.format_align_center_rounded, AppColors.blue),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('对齐方式', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 2),
+                                  Text('歌词较少或较短时的水平对齐方式，按所选方式在歌词条内对齐', style: AppText.caption.copyWith(height: 1.4)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final opt in const [
+                              (LyricAlignH.left, '左对齐', Icons.format_align_left_rounded),
+                              (LyricAlignH.center, '居中对齐', Icons.format_align_center_rounded),
+                              (LyricAlignH.right, '右对齐', Icons.format_align_right_rounded),
+                            ])
+                              FilterPill(
+                                icon: opt.$3,
+                                label: opt.$2,
+                                selected: settings.desktopLyricAlignH == opt.$1,
+                                onTap: () => settings.setDesktopLyricAlignH(opt.$1),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  _divider(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
                             _iconBox(Icons.palette_outlined, AppColors.accent),
                             const SizedBox(width: 12),
                             Expanded(

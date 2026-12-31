@@ -98,6 +98,8 @@ class PlayerController extends ChangeNotifier {
   DateTime? _loadingStartedAt;
   bool _timeoutRetryInFlight = false;
   bool _lastAllowOther = false;
+  InterruptionPolicy _lastInterruptionPolicy = InterruptionPolicy.pauseAndResume;
+  final List<int> _shuffleHistory = [];
 
   // Wired by the app after all controllers are constructed.
   Future<ResolvedAudio> Function(Track track)? resolver;
@@ -279,7 +281,19 @@ class PlayerController extends ChangeNotifier {
   void _onSettingsChanged() {
     if (_disposed) return;
     final allowOther = _settings?.allowPlayWithOtherMusic ?? false;
-    if (allowOther != _lastAllowOther) {
+    final policy = _settings?.interruptionPolicy ?? InterruptionPolicy.pauseAndResume;
+    final policyChanged = policy != _lastInterruptionPolicy;
+    if (allowOther != _lastAllowOther || policyChanged) {
+      // Apply the new conflict policy immediately (no app restart needed):
+      // the audio-focus request type depends on the policy, so re-request
+      // focus right away and undo any duck/pause state that no longer applies.
+      if (policyChanged) {
+        if (_duckedByInterruption && policy != InterruptionPolicy.duck && !allowOther) {
+          _duckedByInterruption = false;
+          unawaited(_player.setVolume(1.0));
+        }
+        notifyListeners();
+      }
       unawaited(_reconfigureAudioFocus());
     }
     unawaited(_applyEqualizer());
@@ -298,9 +312,13 @@ class PlayerController extends ChangeNotifier {
     try {
       final session = await AudioSession.instance;
       final allowOther = _settings?.allowPlayWithOtherMusic ?? false;
+      final policy = _settings?.interruptionPolicy ?? InterruptionPolicy.pauseAndResume;
       _lastAllowOther = allowOther;
-      // 关闭「允许同时播放」时请求独占音频焦点（gain），其它音乐会被暂停；
-      // 开启时改用 gainTransientMayDuck 并忽略外部打断，实现同时出声。
+      _lastInterruptionPolicy = policy;
+      // 关闭「允许同时播放」且不是“降低音量”策略时请求独占音频焦点（gain），
+      // 其它音乐会被暂停；允许同时播放或选择“降低音量”时改用
+      // gainTransientMayDuck，让系统按可压低音量的方式下发焦点变化。
+      final allowDuckFocus = allowsAudioDuckFocus(allowOtherMusic: allowOther, policy: policy);
       const base = AudioSessionConfiguration.music();
       await session.configure(AudioSessionConfiguration(
         avAudioSessionCategory: base.avAudioSessionCategory,
@@ -309,7 +327,7 @@ class PlayerController extends ChangeNotifier {
         avAudioSessionRouteSharingPolicy: base.avAudioSessionRouteSharingPolicy,
         avAudioSessionSetActiveOptions: base.avAudioSessionSetActiveOptions,
         androidAudioAttributes: base.androidAudioAttributes,
-        androidAudioFocusGainType: allowOther ? AndroidAudioFocusGainType.gainTransientMayDuck : AndroidAudioFocusGainType.gain,
+        androidAudioFocusGainType: allowDuckFocus ? AndroidAudioFocusGainType.gainTransientMayDuck : AndroidAudioFocusGainType.gain,
         androidWillPauseWhenDucked: base.androidWillPauseWhenDucked,
       ));
       await _interruptionSub?.cancel();
@@ -1127,6 +1145,10 @@ class PlayerController extends ChangeNotifier {
         guard++;
       }
       nextIndex = candidate;
+      if (_currentIndex >= 0 && _currentIndex < _queue.length) {
+        _shuffleHistory.add(_currentIndex);
+        if (_shuffleHistory.length > 60) _shuffleHistory.removeAt(0);
+      }
     } else {
       nextIndex = _currentIndex + 1;
       if (nextIndex >= _queue.length) {
@@ -1166,6 +1188,28 @@ class PlayerController extends ChangeNotifier {
     }
     var prevIndex = _currentIndex - 1;
     if (prevIndex < 0) prevIndex = _queue.length - 1;
+    if (_shuffle && _queue.length > 1) {
+      // In shuffle mode "previous" walks back through the played history
+      // instead of jumping to the neighbouring index in the queue.
+      var picked = -1;
+      while (_shuffleHistory.isNotEmpty) {
+        final h = _shuffleHistory.removeLast();
+        if (h >= 0 && h < _queue.length && h != _currentIndex) {
+          picked = h;
+          break;
+        }
+      }
+      if (picked < 0) {
+        var candidate = _currentIndex;
+        var guard = 0;
+        while (candidate == _currentIndex && guard < 12) {
+          candidate = _randomIndex(_queue.length);
+          guard++;
+        }
+        picked = candidate;
+      }
+      prevIndex = picked;
+    }
     if (prevIndex == _currentIndex) {
       await seek(Duration.zero);
       return;
@@ -1253,6 +1297,7 @@ class PlayerController extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
+    _shuffleHistory.clear();
     notifyListeners();
     _emitPlaybackEvent();
     _schedulePersist();
@@ -1261,6 +1306,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> playQueue(List<Track> tracks, {int startIndex = 0, bool shuffled = false}) async {
     if (tracks.isEmpty) return;
     _shuffle = shuffled;
+    _shuffleHistory.clear();
     final idx = startIndex.clamp(0, tracks.length - 1);
     await playTrack(tracks[idx], queue: tracks, index: idx);
   }
@@ -1378,6 +1424,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> clearQueue() async {
     _wantAutoPlay = false;
+    _shuffleHistory.clear();
     _queue.clear();
     _currentIndex = -1;
     _current = null;

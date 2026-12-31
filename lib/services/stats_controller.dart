@@ -181,15 +181,45 @@ class ListeningStatsController extends ChangeNotifier {
   bool _loaded = false;
   Timer? _persistTimer;
   DateTime Function() clock = DateTime.now;
+  int _recentRetentionDays = 1;
 
   static const int maxRecent = 100;
+
+  /// Number of calendar days of recent-play history kept (default: today only).
+  int get recentRetentionDays => _recentRetentionDays;
+
+  /// Updates the retention window; older records are pruned immediately.
+  void setRecentRetentionDays(int days) {
+    final next = days.clamp(1, 30);
+    if (_recentRetentionDays == next) return;
+    _recentRetentionDays = next;
+    final before = _recent.length;
+    _pruneRecentByRetention();
+    notifyListeners();
+    if (_recent.length != before) _schedulePersist();
+  }
+
+  bool _withinRetention(DateTime playedAt, DateTime now, int days) {
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(playedAt.year, playedAt.month, playedAt.day);
+    return today.difference(day).inDays < days;
+  }
+
+  void _pruneRecentByRetention() {
+    final now = clock();
+    _recent.removeWhere((e) => !_withinRetention(e.playedAt, now, _recentRetentionDays));
+  }
 
   bool get isLoaded => _loaded;
   int get totalSecondsAll => _days.values.fold(0, (s, d) => s + d.seconds);
 
-  /// Most recently played tracks, newest first.
-  List<RecentPlay> get recentPlays => List.unmodifiable(_recent);
-  List<Track> get recentTracks => _recent.map((e) => e.track).toList();
+  /// Most recently played tracks within the retention window, newest first.
+  List<RecentPlay> get recentPlays {
+    final now = clock();
+    return List.unmodifiable(_recent.where((e) => _withinRetention(e.playedAt, now, _recentRetentionDays)));
+  }
+
+  List<Track> get recentTracks => recentPlays.map((e) => e.track).toList();
 
   Future<void> init() async {
     final data = await storage.readMap('stats.json');
@@ -214,6 +244,7 @@ class ListeningStatsController extends ChangeNotifier {
       }
     }
     _pruneOldDays();
+    _pruneRecentByRetention();
     _loaded = true;
     notifyListeners();
   }
@@ -255,6 +286,7 @@ class ListeningStatsController extends ChangeNotifier {
     // refreshes its timestamp, while plays on earlier days stay as history.
     _recent.removeWhere((e) => e.track.id == track.id && _key(e.playedAt) == dayKey);
     _recent.insert(0, RecentPlay(track: _stripHeavy(track), playedAtMs: now.millisecondsSinceEpoch));
+    _pruneRecentByRetention();
     if (_recent.length > maxRecent) _recent.removeRange(maxRecent, _recent.length);
   }
 
