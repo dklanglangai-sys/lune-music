@@ -1273,7 +1273,7 @@ class _TogetherSearchBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final queueLength = context.watch<PlayerController>().queue.length;
+    final queueLength = context.select<PlayerController, int>((p) => p.queue.length);
     final closed = together.closed;
     return Container(
       width: double.infinity,

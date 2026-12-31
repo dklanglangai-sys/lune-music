@@ -151,48 +151,6 @@ class _DesktopLyricScreenState extends State<DesktopLyricScreen> {
                 _groupTitle('显示设置'),
                 _group([
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            _iconBox(Icons.format_size_rounded, AppColors.blue),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('歌词大小', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 2),
-                                  Text('${settings.desktopLyricFontSize.round()} sp（${kMinDesktopLyricFontSize.round()}–${kMaxDesktopLyricFontSize.round()}）', style: AppText.caption.copyWith(height: 1.4)),
-                                ],
-                              ),
-                            ),
-                            Text('${settings.desktopLyricFontSize.round()}', style: AppText.h3.copyWith(color: AppColors.accentDeep)),
-                          ],
-                        ),
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 4,
-                            activeTrackColor: AppColors.accent,
-                            inactiveTrackColor: AppColors.fillStrong,
-                            thumbColor: AppColors.accent,
-                            overlayColor: AppColors.accent.withOpacity(0.14),
-                          ),
-                          child: Slider(
-                            min: kMinDesktopLyricFontSize,
-                            max: kMaxDesktopLyricFontSize,
-                            divisions: (kMaxDesktopLyricFontSize - kMinDesktopLyricFontSize).round(),
-                            value: settings.desktopLyricFontSize.clamp(kMinDesktopLyricFontSize, kMaxDesktopLyricFontSize),
-                            onChanged: (v) => settings.setDesktopLyricFontSize(v.roundToDouble()),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _divider(),
-                  Padding(
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,72 +288,24 @@ class _DesktopLyricScreenState extends State<DesktopLyricScreen> {
                   ),
                   _divider(),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            _iconBox(Icons.align_horizontal_center_rounded, AppColors.blue),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('水平对齐方式', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 2),
-                                  Text('歌词文字在屏幕上的左右位置', style: AppText.caption.copyWith(height: 1.4)),
-                                ],
+                        _iconBox(Icons.open_with_rounded, AppColors.green),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('位置与大小', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 2),
+                              Text(
+                                '在桌面歌词上单指拖动可移动并固定位置，双指捏合可调整大小；调整结果会自动保存，应用内不提供位置与大小入口。',
+                                style: AppText.caption.copyWith(height: 1.45),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SegmentedControl<LyricAlignH>(
-                          expand: true,
-                          selected: settings.desktopLyricAlignH,
-                          onChanged: (v) => settings.setDesktopLyricAlignH(v),
-                          items: const [
-                            (value: LyricAlignH.left, label: '左对齐', icon: Icons.format_align_left_rounded),
-                            (value: LyricAlignH.center, label: '居中', icon: Icons.format_align_center_rounded),
-                            (value: LyricAlignH.right, label: '右对齐', icon: Icons.format_align_right_rounded),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  _divider(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            _iconBox(Icons.align_vertical_center_rounded, AppColors.green),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('垂直对齐方式', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 2),
-                                  Text('歌词条在屏幕上的上下位置', style: AppText.caption.copyWith(height: 1.4)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SegmentedControl<LyricAlignV>(
-                          expand: true,
-                          selected: settings.desktopLyricAlignV,
-                          onChanged: (v) => settings.setDesktopLyricAlignV(v),
-                          items: const [
-                            (value: LyricAlignV.top, label: '顶部', icon: Icons.vertical_align_top_rounded),
-                            (value: LyricAlignV.center, label: '居中', icon: Icons.vertical_align_center_rounded),
-                            (value: LyricAlignV.bottom, label: '底部', icon: Icons.vertical_align_bottom_rounded),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -411,7 +321,7 @@ class _DesktopLyricScreenState extends State<DesktopLyricScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '桌面歌词需要「显示在其他应用上层」权限，首次开启时会跳转系统设置页授权，授权后返回应用即可生效。歌词会在播放时实时跟随当前句，无歌词时显示歌曲名。',
+                          '桌面歌词需要「显示在其他应用上层」权限，首次开启时会跳转系统设置页授权，授权后返回应用即可生效。歌词会在播放时实时跟随当前句，无歌词时显示歌曲名。播放时可点击状态栏播放卡片最右侧的「词」快速开启或关闭桌面歌词。',
                           style: TextStyle(fontSize: 12.5, height: 1.55, color: AppColors.sub, fontWeight: FontWeight.w500),
                         ),
                       ),

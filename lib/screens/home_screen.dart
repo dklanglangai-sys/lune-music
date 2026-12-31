@@ -16,11 +16,11 @@ import '../widgets/cover_art.dart';
 import '../widgets/lune_logo.dart';
 import '../widgets/recommend_cards.dart';
 import 'now_playing_screen.dart';
+import 'recent_plays_screen.dart';
 import 'remote_playlist_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final ValueChanged<int> onNavigate;
-  final VoidCallback onOpenSettings;
   final ValueChanged<String> onOpenPlaylist;
   final VoidCallback onOpenDiscover;
   final VoidCallback onOpenSources;
@@ -30,7 +30,6 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
     required this.onNavigate,
-    required this.onOpenSettings,
     required this.onOpenPlaylist,
     required this.onOpenDiscover,
     required this.onOpenSources,
@@ -41,7 +40,9 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryController>();
-    final player = context.watch<PlayerController>();
+    // Only read the player; the hero carousel subscribes to just the few
+    // playback fields it needs so position ticks no longer rebuild the page.
+    final player = context.read<PlayerController>();
     final stats = context.watch<ListeningStatsController>();
     final today = stats.summary(StatsPeriod.day);
     final padding = pagePadding(context);
@@ -75,13 +76,6 @@ class HomeScreen extends StatelessWidget {
                     size: 40,
                     tooltip: '搜索',
                     onTap: () => onNavigate(1),
-                  ),
-                  const SizedBox(width: 8),
-                  IconCircleButton(
-                    icon: Icons.settings_outlined,
-                    size: 40,
-                    tooltip: '设置',
-                    onTap: onOpenSettings,
                   ),
                 ],
               ),
@@ -352,9 +346,9 @@ class _HeroCarouselState extends State<_HeroCarousel> {
     super.dispose();
   }
 
-  List<Track> _slides() {
+  List<Track> _slides(BuildContext context) {
     final list = <Track>[];
-    final current = widget.player.current;
+    final current = context.select<PlayerController, Track?>((p) => p.current);
     if (current != null) list.add(current);
     for (final t in widget.library.sortedLocal(LibrarySort.recent)) {
       if (list.length >= 6) break;
@@ -366,7 +360,12 @@ class _HeroCarouselState extends State<_HeroCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final slides = _slides();
+    // Subscribe to the fields that affect the hero only, so per-second
+    // position updates from the player never rebuild the whole carousel.
+    final playback = context.select<PlayerController, ({String? id, bool playing, bool loading})>(
+      (p) => (id: p.current?.id, playing: p.isPlaying, loading: p.isLoading),
+    );
+    final slides = _slides(context);
     if (slides.isEmpty) return _EmptyHero(onExplore: widget.onExplore);
     final active = _index.clamp(0, slides.length - 1);
     return Column(
@@ -379,12 +378,12 @@ class _HeroCarouselState extends State<_HeroCarousel> {
             onPageChanged: (i) => setState(() => _index = i),
             itemBuilder: (context, i) {
               final track = slides[i];
-              final isCurrent = widget.player.current?.id == track.id;
+              final isCurrent = playback.id == track.id;
               return _HeroSlide(
                 track: track,
                 isCurrent: isCurrent,
-                playing: isCurrent && widget.player.isPlaying,
-                loading: isCurrent && widget.player.isLoading,
+                playing: isCurrent && playback.playing,
+                loading: isCurrent && playback.loading,
                 onPlay: () {
                   if (isCurrent) {
                     widget.onOpenPlayer();
@@ -651,7 +650,11 @@ class _RecentlyPlayedSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _HomeSection(title: '最近播放', actionLabel: '更多', onAction: () => onNavigate(2)),
+        _HomeSection(
+          title: '最近播放',
+          actionLabel: '更多',
+          onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecentPlaysScreen())),
+        ),
         SizedBox(
           height: 124,
           child: ListView.separated(

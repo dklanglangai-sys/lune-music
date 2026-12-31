@@ -9,10 +9,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -43,6 +49,7 @@ object LuneMediaSession {
     const val ACTION_PREVIOUS = "com.lune.music.action.PREVIOUS"
     const val ACTION_CLOSE = "com.lune.music.action.CLOSE"
     const val ACTION_FAVORITE = "com.lune.music.action.FAVORITE"
+    const val ACTION_LYRIC = "com.lune.music.action.LYRIC"
 
     private data class NowPlaying(
         var hasTrack: Boolean = false,
@@ -57,6 +64,8 @@ object LuneMediaSession {
         var accentColor: Int = 0xFF8B5CF6.toInt(),
         var isFavorite: Boolean = false,
         var keepAlive: Boolean = false,
+        var desktopLyricEnabled: Boolean = false,
+        var atomicIsland: Boolean = false,
         var widgetStyle: String = "classic",
         var widgetControlScale: Float = 1.0f
     )
@@ -155,6 +164,8 @@ object LuneMediaSession {
         st.accentColor = (args["accentColor"] as? Number)?.toInt() ?: 0xFF8B5CF6.toInt()
         st.isFavorite = args["isFavorite"] == true
         st.keepAlive = args["keepAlive"] == true
+        st.desktopLyricEnabled = args["desktopLyricEnabled"] == true
+        st.atomicIsland = args["atomicIsland"] == true
         st.widgetStyle = args["widgetStyle"] as? String ?: "classic"
         st.widgetControlScale = (args["widgetControlScale"] as? Number)?.toFloat() ?: 1.0f
 
@@ -180,6 +191,7 @@ object LuneMediaSession {
         }
         showNotification(ctx)
         refreshWidget(ctx)
+        LuneAtomicIsland.update(ctx, st.title, st.artist, st.isPlaying, artworkBitmap, st.accentColor, st.atomicIsland)
         LunePlaybackService.setForeground(ctx, true, st.isPlaying || st.keepAlive)
     }
 
@@ -203,6 +215,7 @@ object LuneMediaSession {
         }
         session = null
         refreshWidget(ctx)
+        LuneAtomicIsland.hide(ctx)
         LunePlaybackService.setForeground(ctx, false, false)
     }
 
@@ -255,6 +268,8 @@ object LuneMediaSession {
                     updateSessionState()
                     showNotification(ctx)
                     refreshWidget(ctx)
+                    val st2 = nowPlaying
+                    LuneAtomicIsland.update(ctx, st2.title, st2.artist, st2.isPlaying, artworkBitmap, st2.accentColor, st2.atomicIsland)
                 } catch (e: Throwable) {
                     Log.w(TAG, "apply artwork failed", e)
                 }
@@ -339,6 +354,13 @@ object LuneMediaSession {
             override fun onStop() {
                 sendToFlutter("pause")
             }
+
+            override fun onCustomAction(action: String, extras: Bundle?) {
+                when (action) {
+                    "favorite" -> sendToFlutter("favorite")
+                    "lyric" -> sendToFlutter("lyric")
+                }
+            }
         })
         session = created
     }
@@ -354,6 +376,16 @@ object LuneMediaSession {
             .apply { artworkBitmap?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
             .build()
         s.setMetadata(metadata)
+        val favAction = PlaybackState.CustomAction.Builder(
+            "favorite",
+            if (st.isFavorite) "取消喜欢" else "喜欢",
+            if (st.isFavorite) R.drawable.ic_notif_fav else R.drawable.ic_notif_fav_off
+        ).build()
+        val lyricAction = PlaybackState.CustomAction.Builder(
+            "lyric",
+            if (st.desktopLyricEnabled) "关闭桌面歌词" else "桌面歌词",
+            R.drawable.ic_notif_lyric
+        ).build()
         val playback = PlaybackState.Builder()
             .setActions(
                 PlaybackState.ACTION_PLAY or
@@ -364,6 +396,8 @@ object LuneMediaSession {
                     PlaybackState.ACTION_SEEK_TO or
                     PlaybackState.ACTION_STOP
             )
+            .addCustomAction(favAction)
+            .addCustomAction(lyricAction)
             .setState(
                 if (st.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                 st.positionMs,
@@ -441,6 +475,13 @@ object LuneMediaSession {
         }
 
         val deleteIntent = actionIntent(ACTION_CLOSE, 10)
+        // Order matches the playback card reference: 喜欢、上一首、播放/暂停、下一首、词.
+        // 喜欢 is always first (and left-most) so compact-copy phones never drop it.
+        val favoriteAction = Notification.Action.Builder(
+            if (st.isFavorite) R.drawable.ic_notif_fav else R.drawable.ic_notif_fav_off,
+            if (st.isFavorite) "取消喜欢" else "喜欢",
+            actionIntent(ACTION_FAVORITE, 4)
+        ).build()
         val previousAction = Notification.Action.Builder(
             R.drawable.ic_notif_prev, "上一首", actionIntent(ACTION_PREVIOUS, 1)
         ).build()
@@ -452,14 +493,7 @@ object LuneMediaSession {
         val nextAction = Notification.Action.Builder(
             R.drawable.ic_notif_next, "下一首", actionIntent(ACTION_NEXT, 3)
         ).build()
-        val favoriteAction = Notification.Action.Builder(
-            if (st.isFavorite) R.drawable.ic_notif_fav else R.drawable.ic_notif_fav_off,
-            if (st.isFavorite) "取消收藏" else "收藏",
-            actionIntent(ACTION_FAVORITE, 4)
-        ).build()
-        val closeAction = Notification.Action.Builder(
-            R.drawable.ic_notif_close, "关闭", actionIntent(ACTION_CLOSE, 11)
-        ).build()
+        val lyricAction = buildLyricAction(ctx, st, actionIntent(ACTION_LYRIC, 5))
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(ctx, CHANNEL_ID)
@@ -471,6 +505,7 @@ object LuneMediaSession {
             .setSmallIcon(R.drawable.ic_stat_lune)
             .setContentTitle(st.title.ifEmpty { "Lune 音乐" })
             .setContentText(st.artist.ifEmpty { if (st.hasTrack) "未知歌手" else "正在准备播放" })
+            .setSubText(if (st.desktopLyricEnabled) "桌面歌词已开启" else null)
             .setContentIntent(contentIntent)
             .setDeleteIntent(deleteIntent)
             .setOnlyAlertOnce(true)
@@ -478,19 +513,43 @@ object LuneMediaSession {
             .setOngoing(st.isPlaying)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setColor(st.accentColor)
+            .addAction(favoriteAction)
             .addAction(previousAction)
             .addAction(toggleAction)
             .addAction(nextAction)
-            .addAction(favoriteAction)
-            .addAction(closeAction)
+            .addAction(lyricAction)
 
         val largeIcon = artworkBitmap ?: fallbackIcon(ctx)
         if (largeIcon != null) builder.setLargeIcon(largeIcon)
 
-        val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)
+        val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2, 3, 4)
         session?.sessionToken?.let { style.setMediaSession(it) }
         builder.setStyle(style)
         return builder.build()
+    }
+
+    /** Action for the "词" button: toggles desktop lyrics. Uses a "词" glyph
+     *  bitmap on API 23+ to match the playback card reference. */
+    private fun buildLyricAction(ctx: Context, st: NowPlaying, intent: PendingIntent): Notification.Action {
+        val title = if (st.desktopLyricEnabled) "关闭桌面歌词" else "桌面歌词"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val density = ctx.resources.displayMetrics.density
+            val px = (24 * density).toInt().coerceAtLeast(48)
+            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFFFFF.toInt()
+                textSize = px * 0.74f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val text = "词"
+            val bounds = Rect()
+            paint.getTextBounds(text, 0, text.length, bounds)
+            canvas.drawText(text, px / 2f, px / 2f + bounds.height() / 2f - bounds.bottom, paint)
+            return Notification.Action.Builder(Icon.createWithBitmap(bmp), title, intent).build()
+        }
+        return Notification.Action.Builder(R.drawable.ic_notif_lyric, title, intent).build()
     }
 
     private var fallbackArtwork: Bitmap? = null

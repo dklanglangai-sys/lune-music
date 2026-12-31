@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_info.dart';
 import '../models/app_settings.dart';
+import '../services/atomic_island_service.dart';
 import '../services/cache_manager.dart';
 import '../services/download_controller.dart';
 import '../services/error_log_service.dart';
@@ -12,6 +13,7 @@ import '../services/media_session_service.dart';
 import '../services/online_controller.dart';
 import '../services/settings_controller.dart';
 import '../services/source_controller.dart';
+import '../services/stats_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/common.dart';
@@ -30,6 +32,7 @@ import 'error_log_screen.dart';
 import 'listen_together_screen.dart';
 import 'mini_player_settings_screen.dart';
 import 'lyric_animation_screen.dart';
+import 'recent_plays_screen.dart';
 import 'share_center_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -40,6 +43,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final sources = context.watch<SourceController>();
     final library = context.watch<LibraryController>();
+    final stats = context.watch<ListeningStatsController>();
     final settings = context.watch<SettingsController>();
     final download = context.watch<DownloadController>();
     final cache = context.watch<CacheManager>();
@@ -232,8 +236,8 @@ class SettingsScreen extends StatelessWidget {
                     color: AppColors.blue,
                     title: '桌面歌词',
                     subtitle: settings.desktopLyricEnabled
-                        ? '已开启 · 字号 ${settings.desktopLyricFontSize.round()} sp · 最多 ${settings.desktopLyricMaxLines} 行 · ${settings.desktopLyricAlignH.label} / ${settings.desktopLyricAlignV.label}'
-                        : '已关闭 · 可设置歌词大小、最大行数、颜色、主题色与对齐方式',
+                        ? '已开启 · 最多 ${settings.desktopLyricMaxLines} 行 · 在桌面歌词上拖动可移动、双指捏合可调整大小'
+                        : '已关闭 · 可通过状态栏播放卡片的「词」或此处开启，位置与大小在悬浮歌词上直接调整',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DesktopLyricScreen())),
                   ),
                   _divider(),
@@ -283,6 +287,32 @@ class SettingsScreen extends StatelessWidget {
                       } else {
                         await settings.setMediaNotificationEnabled(v);
                         await service.clear();
+                      }
+                    },
+                  ),
+                  _divider(),
+                  _SwitchRow(
+                    icon: Icons.bubble_chart_rounded,
+                    color: AppColors.blue,
+                    title: '原子岛',
+                    subtitle: settings.atomicIslandEnabled
+                        ? '已开启 · 播放时在屏幕顶部显示迷你播放胶囊（需悬浮窗权限）'
+                        : '已关闭 · 开启后在系统支持时于屏幕顶部显示迷你播放胶囊',
+                    value: settings.atomicIslandEnabled,
+                    onChanged: (v) async {
+                      await settings.setAtomicIslandEnabled(v);
+                      if (v) {
+                        final granted = await AtomicIslandService.hasOverlayPermission();
+                        if (!granted) {
+                          await AtomicIslandService.openOverlayPermissionSettings();
+                          if (context.mounted) {
+                            showLuneSnack(context, '请允许 LuneMusic「显示在其他应用上层」，返回后原子岛会自动显示');
+                          }
+                        } else if (context.mounted) {
+                          showLuneSnack(context, '已开启原子岛', success: true);
+                        }
+                      } else if (context.mounted) {
+                        showLuneSnack(context, '已关闭原子岛');
                       }
                     },
                   ),
@@ -354,6 +384,16 @@ class SettingsScreen extends StatelessWidget {
                         ? '查看已下载歌曲与歌词保存情况'
                         : '共 ${download.tasks.length} 条记录 · ${download.tasks.where((t) => t.hasLyric).length} 首含歌词',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadHistoryScreen())),
+                  ),
+                  _divider(),
+                  _ActionRow(
+                    icon: Icons.history_rounded,
+                    color: AppColors.accent,
+                    title: '最近播放',
+                    subtitle: stats.recentPlays.isEmpty
+                        ? '查看最近听过的歌曲与播放时间'
+                        : '共 ${stats.recentPlays.length} 条记录 · 查看最近听过的歌曲与播放时间',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecentPlaysScreen())),
                   ),
                   _divider(),
                   _ActionRow(

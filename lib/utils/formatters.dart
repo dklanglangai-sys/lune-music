@@ -61,6 +61,26 @@ String formatDate(DateTime? date) {
   return '${date.year}.${date.month.toString().padLeft(2, '0')}.${date.day.toString().padLeft(2, '0')}';
 }
 
+/// Relative label for a recent-play timestamp shown in the detail page:
+/// 刚刚播放 / 3分钟前 / 1小时前 / 昨天 / 3月8日.
+String formatRecentPlayedAt(int playedAtMs, {DateTime? now}) {
+  if (playedAtMs <= 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(playedAtMs);
+  final ref = now ?? DateTime.now();
+  final diff = ref.difference(t);
+  if (diff.isNegative || diff.inMinutes < 1) return '刚刚播放';
+  final today = DateTime(ref.year, ref.month, ref.day);
+  final day = DateTime(t.year, t.month, t.day);
+  final dayDiff = today.difference(day).inDays;
+  if (dayDiff <= 0) {
+    if (diff.inHours < 1) return '${diff.inMinutes}分钟前';
+    return '${diff.inHours}小时前';
+  }
+  if (dayDiff == 1) return '昨天';
+  if (t.year == ref.year) return '${t.month}月${t.day}日';
+  return '${t.year}.${t.month.toString().padLeft(2, '0')}.${t.day.toString().padLeft(2, '0')}';
+}
+
 String greetingForNow() {
   final h = DateTime.now().hour;
   if (h < 5) return '夜深了';

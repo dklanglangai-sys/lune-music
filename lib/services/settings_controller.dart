@@ -18,9 +18,14 @@ const int kMinLoadTimeoutSeconds = 5;
 const int kMaxLoadTimeoutSeconds = 180;
 
 class SettingsController extends ChangeNotifier {
-  SettingsController(this.storage, {DatabaseService? database}) : _database = database;
+  SettingsController(this.storage, {DatabaseService? database, bool defaultAtomicIsland = false})
+      : _database = database,
+        _defaultAtomicIsland = defaultAtomicIsland;
   final StorageService storage;
   DatabaseService? _database;
+  /// Default for devices that haven't saved the atomic island preference yet:
+  /// enabled when the system reports support, disabled otherwise.
+  final bool _defaultAtomicIsland;
 
   DatabaseService? get database => _database;
 
@@ -79,6 +84,7 @@ class SettingsController extends ChangeNotifier {
   List<CustomTheme> _customThemes = [];
   String? _customThemeId;
   bool _errorLogEnabled = false;
+  bool _atomicIslandEnabled = false;
   bool _loaded = false;
 
   AppThemeMode get themeMode => _themeMode;
@@ -98,6 +104,7 @@ class SettingsController extends ChangeNotifier {
   bool get immersivePlayback => _immersivePlayback;
   bool get emotionVisualizerEnabled => _emotionVisualizerEnabled;
   bool get mediaNotificationEnabled => _mediaNotificationEnabled;
+  bool get atomicIslandEnabled => _atomicIslandEnabled;
   int get cacheSizeBytes => _cacheSizeBytes;
   bool get autoPlayOnLaunch => _autoPlayOnLaunch;
   LocalSongSort get localSongSort => _localSongSort;
@@ -172,10 +179,13 @@ class SettingsController extends ChangeNotifier {
       } catch (_) {}
     }
     // One-time migration from the legacy settings.json.
+    var migratedFromLegacy = false;
     if (data == null) {
       data = await storage.readMap('settings.json');
+      migratedFromLegacy = data != null;
     }
     final loaded = data;
+    _atomicIslandEnabled = _defaultAtomicIsland;
     if (loaded != null) {
       _themeMode = AppThemeMode.values.firstWhere(
         (e) => e.name == loaded['themeMode']?.toString(),
@@ -265,6 +275,9 @@ class SettingsController extends ChangeNotifier {
         orElse: () => LyricAlignV.center,
       );
       _errorLogEnabled = loaded['errorLogEnabled'] == true;
+      if (loaded['atomicIslandEnabled'] is bool) {
+        _atomicIslandEnabled = loaded['atomicIslandEnabled'] == true;
+      }
       final themesRaw = loaded['customThemes'];
       if (themesRaw is List) {
         final list = <CustomTheme>[];
@@ -281,7 +294,9 @@ class SettingsController extends ChangeNotifier {
     }
     _loaded = true;
     notifyListeners();
-    await _persist();
+    // Avoid rewriting the settings row on every launch; only persist when
+    // migrating legacy settings.json so the migrated values are kept in SQLite.
+    if (migratedFromLegacy) await _persist();
   }
 
   Future<void> _persist() async {
@@ -327,6 +342,7 @@ class SettingsController extends ChangeNotifier {
       'desktopLyricAlignH': _desktopLyricAlignH.name,
       'desktopLyricAlignV': _desktopLyricAlignV.name,
       'errorLogEnabled': _errorLogEnabled,
+      'atomicIslandEnabled': _atomicIslandEnabled,
       'customThemes': _customThemes.map((t) => t.toJson()).toList(),
       'customThemeId': _customThemeId ?? '',
     }));
@@ -450,6 +466,14 @@ class SettingsController extends ChangeNotifier {
   Future<void> setDesktopLyricAlignV(LyricAlignV value) async {
     if (_desktopLyricAlignV == value) return;
     _desktopLyricAlignV = value;
+    notifyListeners();
+    await _persist();
+  }
+
+  // ------------------------------------------------------------ Atomic island
+  Future<void> setAtomicIslandEnabled(bool value) async {
+    if (_atomicIslandEnabled == value) return;
+    _atomicIslandEnabled = value;
     notifyListeners();
     await _persist();
   }

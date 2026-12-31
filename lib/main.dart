@@ -9,6 +9,8 @@ import 'app.dart';
 import 'app_info.dart';
 import 'models/source.dart';
 import 'widgets/common.dart';
+import 'services/artwork_loader.dart';
+import 'services/atomic_island_service.dart';
 import 'services/cache_manager.dart';
 import 'services/database_service.dart';
 import 'services/desktop_lyric_service.dart';
@@ -25,6 +27,15 @@ import 'services/source_controller.dart';
 import 'services/stats_controller.dart';
 import 'services/storage_service.dart';
 
+Future<void> _warmUp(String name, Future<void> Function() task) async {
+  try {
+    await task();
+  } catch (e, st) {
+    debugPrint('startup $name failed: $e');
+    ErrorLogService.usage('启动初始化失败：$name', detail: '$e\n$st', level: 'error');
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
@@ -39,42 +50,42 @@ Future<void> main() async {
   final storage = StorageService();
   await storage.init();
 
+  // Persistent cover cache: covers load from disk next time the app starts.
+  ArtworkLoader.instance.attachCacheDir(Directory('${storage.cacheDir.path}${Platform.pathSeparator}artwork'));
+
   final database = DatabaseService(storage);
   await database.init();
 
-  final settings = SettingsController(storage, database: database);
+  // Atomic island is on by default when the system supports overlay capsules.
+  final islandSupported = await AtomicIslandService.isSupported();
+  final settings = SettingsController(storage, database: database, defaultAtomicIsland: islandSupported);
   await settings.init();
   settings.applyTheme(WidgetsBinding.instance.platformDispatcher.platformBrightness);
 
   // Opt-in system log (default off): initialised before the heavy services so
   // startup problems and uncaught errors are captured from the very start.
   final errorLogs = ErrorLogService(storage: storage, settings: settings);
-  await errorLogs.init();
   errorLogs.installCrashHandlers();
-  var deviceLabel = '';
-  try {
-    final info = await SystemInfo.load();
-    if (info.isNotEmpty) {
-      final model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
-      final release = info['androidRelease'] ?? '';
-      final sdk = info['sdkInt'] ?? '';
-      deviceLabel = [
-        if (model.isNotEmpty) model,
-        if (release.isNotEmpty) 'Android $release',
-        if (sdk.isNotEmpty) 'SDK $sdk',
-      ].join(' · ');
-    }
-  } catch (_) {}
-  ErrorLogService.usage('应用启动 · v${AppInfo.version}', detail: deviceLabel);
+  final logsReady = errorLogs.init();
+  ErrorLogService.usage('应用启动 · v${AppInfo.version}');
+  // Device info is non-critical: fetch it in the background instead of
+  // holding up the first frame on a platform channel round trip.
+  unawaited(SystemInfo.load().then((info) {
+    if (info.isEmpty) return;
+    final model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
+    final release = info['androidRelease'] ?? '';
+    final sdk = info['sdkInt'] ?? '';
+    final label = [
+      if (model.isNotEmpty) model,
+      if (release.isNotEmpty) 'Android $release',
+      if (sdk.isNotEmpty) 'SDK $sdk',
+    ].join(' · ');
+    ErrorLogService.usage('运行环境', detail: label);
+  }).catchError((_) {}));
 
   final stats = ListeningStatsController(storage);
-  await stats.init();
-
   final library = LibraryController(storage, database: database);
-  await library.init();
-
   final sources = SourceController(storage);
-  await sources.init();
   // Keep the resolver timeout in sync with the user's「等待加载秒数」setting.
   void syncResolveTimeout() {
     sources.resolveTimeout = Duration(seconds: settings.loadTimeoutSeconds);
@@ -84,7 +95,6 @@ Future<void> main() async {
   settings.addListener(syncResolveTimeout);
 
   final cache = CacheManager(settings: settings, storage: storage);
-  await cache.init();
 
   final player = PlayerController(storage, settings: settings, stats: stats);
   player.cache = cache;
@@ -125,22 +135,30 @@ Future<void> main() async {
       confirmLabel: '继续加入',
     );
   };
-  await player.init();
 
   final download = DownloadController(settings: settings, sources: sources, library: library);
-  await download.init();
-
   final recommend = RecommendController(sources);
   final online = OnlineController(settings, library);
   final together = ListenTogetherController(online: online, player: player);
 
-  // Media session (notification shade / lock screen) and home-screen widget.
-  await MediaSessionService.instance.init();
-  final nowPlayingBridge = NowPlayingBridge(player: player, settings: settings, library: library)..start();
-
   // Desktop lyric overlay (Android): pushes current lyric lines + style.
   final desktopLyric = DesktopLyricBridge(player: player, settings: settings);
-  await desktopLyric.init();
+
+  // Warm up independent services in parallel so startup waits for the slowest
+  // one instead of the sum of all of them.
+  await Future.wait<void>([
+    _warmUp('系统日志', () => logsReady),
+    _warmUp('听歌统计', stats.init),
+    _warmUp('本地曲库', library.init),
+    _warmUp('数据源', sources.init),
+    _warmUp('缓存', cache.init),
+    _warmUp('播放器', player.init),
+    _warmUp('下载记录', download.init),
+    _warmUp('媒体会话', MediaSessionService.instance.init),
+    _warmUp('桌面歌词', desktopLyric.init),
+  ]);
+
+  final nowPlayingBridge = NowPlayingBridge(player: player, settings: settings, library: library)..start();
 
   AppLifecycleListener(
     onResume: () {

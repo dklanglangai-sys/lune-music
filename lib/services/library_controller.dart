@@ -201,21 +201,27 @@ class LibraryController extends ChangeNotifier {
     await _initFromDatabase();
 
     // Pick up audio files placed in the app's own music folder.
-    await _scanDirectory(storage.musicDir, recursive: false, silent: true);
+    final added = await _scanDirectory(storage.musicDir, recursive: false, silent: true);
+    var dirty = added > 0;
 
     // Drop dangling favorites and playlist references.
+    final favBefore = _favoriteIds.length;
     _favoriteIds.removeWhere((id) => trackById(id) == null);
+    if (_favoriteIds.length != favBefore) dirty = true;
     for (var i = 0; i < _playlists.length; i++) {
       final pl = _playlists[i];
       final cleaned = pl.trackIds.where((id) => trackById(id) != null).toList();
       if (cleaned.length != pl.trackIds.length) {
+        dirty = true;
         _playlists[i] = pl.copyWith(trackIds: cleaned);
       }
     }
 
     _loading = false;
     notifyListeners();
-    await _persist();
+    // Only write the full library back to SQLite when something actually
+    // changed; previously every cold start rewrote the entire track table.
+    if (dirty) await _persist();
   }
 
   /// Loads from SQLite, migrating the legacy `library.json` on first run.

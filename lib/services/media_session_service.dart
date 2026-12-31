@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../models/app_settings.dart';
 import '../theme/app_theme.dart';
+import 'desktop_lyric_service.dart';
 import 'library_controller.dart';
 import 'player_controller.dart';
 import 'settings_controller.dart';
@@ -36,6 +37,8 @@ class MediaSessionService {
   void Function()? onFavorite;
   void Function(Duration position)? onSeek;
   void Function()? onClose;
+  /// Toggles desktop lyrics (the notification's "词" button).
+  void Function()? onLyric;
 
   bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -86,6 +89,9 @@ class MediaSessionService {
       case 'close':
         onClose?.call();
         break;
+      case 'lyric':
+        onLyric?.call();
+        break;
     }
   }
 
@@ -100,6 +106,8 @@ class MediaSessionService {
     required int durationMs,
     bool isFavorite = false,
     bool keepAlive = false,
+    bool desktopLyricEnabled = false,
+    bool atomicIsland = false,
     int accentColor = 0xFF8B5CF6,
     WidgetStyle widgetStyle = WidgetStyle.classic,
     (int, int) widgetCells = (4, 2),
@@ -117,6 +125,8 @@ class MediaSessionService {
       'durationMs': durationMs,
       'isFavorite': isFavorite,
       'keepAlive': keepAlive,
+      'desktopLyricEnabled': desktopLyricEnabled,
+      'atomicIsland': atomicIsland,
       'accentColor': accentColor,
       'widgetStyle': widgetStyle.name,
       'widgetWidthCells': widgetCells.$1,
@@ -225,14 +235,11 @@ class NowPlayingBridge {
   final LibraryController? library;
   final MediaSessionService service;
 
-  static const Duration _positionInterval = Duration(milliseconds: 1500);
-
   String? _signature;
   String? _widgetSettingsSignature;
   bool _visible = false;
   bool _enabled = true;
   bool _keepAlive = false;
-  int _lastPushMs = 0;
   bool _started = false;
 
   void start() {
@@ -258,6 +265,18 @@ class NowPlayingBridge {
     service.onClose = () {
       if (player.isPlaying) unawaited(player.pause());
     };
+    service.onLyric = () {
+      // The "词" button on the playback card toggles desktop lyrics.
+      final next = !settings.desktopLyricEnabled;
+      unawaited(() async {
+        await settings.setDesktopLyricEnabled(next);
+        if (!next) return;
+        final bridge = DesktopLyricBridge.instance;
+        if (bridge == null) return;
+        final granted = await bridge.hasPermission();
+        if (!granted) await bridge.requestPermission();
+      }());
+    };
     player.addListener(_onPlayerChanged);
     settings.addListener(_onSettingsChanged);
     library?.addListener(_onPlayerChanged);
@@ -277,7 +296,8 @@ class NowPlayingBridge {
   }
 
   void _onSettingsChanged() {
-    final widgetSig = '${settings.widgetStyle.name}|${settings.widgetCells.$1}x${settings.widgetCells.$2}|${settings.widgetControlScale}';
+    final widgetSig =
+        '${settings.widgetStyle.name}|${settings.widgetCells.$1}x${settings.widgetCells.$2}|${settings.widgetControlScale}|${settings.desktopLyricEnabled}|${settings.atomicIslandEnabled}';
     final widgetChanged = widgetSig != _widgetSettingsSignature;
     _widgetSettingsSignature = widgetSig;
     final enabled = settings.mediaNotificationEnabled;
@@ -335,16 +355,16 @@ class NowPlayingBridge {
       player.isPlaying,
       player.isLoading,
       library?.isFavorite(track.id) ?? false,
+      settings.desktopLyricEnabled,
+      settings.atomicIslandEnabled,
       artworkPath ?? '',
       artworkUrl ?? '',
     ].join('|');
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && signature == _signature && now - _lastPushMs < _positionInterval.inMilliseconds) {
-      return;
-    }
+    // Only push when something visible actually changed; position ticks used
+    // to rebuild the native notification every 1.5s during playback.
+    if (!force && signature == _signature) return;
     _signature = signature;
     _visible = true;
-    _lastPushMs = now;
     unawaited(service.update(
       title: track.title,
       artist: track.displayArtist,
@@ -355,6 +375,8 @@ class NowPlayingBridge {
       durationMs: player.duration.inMilliseconds,
       isFavorite: library?.isFavorite(track.id) ?? false,
       keepAlive: player.isPlaying || player.isLoading,
+      desktopLyricEnabled: settings.desktopLyricEnabled,
+      atomicIsland: settings.atomicIslandEnabled,
       accentColor: _argb(AppColors.accent),
       widgetStyle: settings.widgetStyle,
       widgetCells: settings.widgetCells,

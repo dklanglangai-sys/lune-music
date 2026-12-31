@@ -331,6 +331,18 @@ const List<EqualizerPreset> kEqualizerPresets = [
   EqualizerPreset('bass', '低音增强', [7, 6, 5, 3, 1, 0, 0, 0, 0, 0]),
   EqualizerPreset('vocal', '人声', [-2, -1, 0, 2, 4, 5, 4, 2, 1, 0]),
   EqualizerPreset('electronic', '电子', [4, 3, 1, 0, -2, 1, 2, 3, 4, 5]),
+  EqualizerPreset('acoustic', '原声', [3, 3, 2, 1, 0, 0, 1, 2, 3, 3]),
+  EqualizerPreset('dance', '舞曲', [6, 5, 3, 1, 0, -1, 0, 2, 4, 5]),
+  EqualizerPreset('hiphop', '嘻哈', [6, 5, 3, 2, -1, -1, 1, 2, 3, 3]),
+  EqualizerPreset('metal', '金属', [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]),
+  EqualizerPreset('rnb', 'R&B', [4, 4, 2, 1, -1, 0, 1, 2, 3, 3]),
+  EqualizerPreset('blues', '蓝调', [4, 3, 2, 0, -2, -1, 0, 1, 2, 3]),
+  EqualizerPreset('country', '乡村', [2, 2, 1, 0, -1, 0, 1, 2, 3, 3]),
+  EqualizerPreset('folk', '民谣', [3, 2, 1, 1, 2, 3, 2, 1, 1, 0]),
+  EqualizerPreset('live', '现场', [3, 2, 1, 0, 1, 1, 2, 3, 3, 2]),
+  EqualizerPreset('treble', '高音增强', [-3, -2, -1, 0, 1, 2, 4, 5, 6, 6]),
+  EqualizerPreset('loudness', '响度', [8, 6, 3, 0, -1, -1, 1, 3, 5, 6]),
+  EqualizerPreset('night', '夜间', [-3, -2, 0, 1, 2, 2, 1, 0, -1, -2]),
 ];
 
 List<double> eqCurveForPreset(String id, List<double> customGains) {

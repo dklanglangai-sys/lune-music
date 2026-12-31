@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+
+import '../utils/formatters.dart' show md5Hex;
 
 /// Safe, bounded loader for remote artwork.
 ///
@@ -27,10 +30,12 @@ class ArtworkLoader with WidgetsBindingObserver {
 
   static final ArtworkLoader instance = ArtworkLoader._();
 
-  static const int maxConcurrent = 4;
-  static const int maxEntries = 80;
+  static const int maxConcurrent = 6;
+  static const int maxEntries = 160;
+  static const int maxDiskEntries = 260;
   static const int maxBytes = 6 * 1024 * 1024;
-  static const Duration timeout = Duration(seconds: 10);
+  static const Duration timeout = Duration(seconds: 8);
+  static const Duration _failureTtl = Duration(minutes: 10);
 
   static const String _userAgent =
       'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
@@ -38,7 +43,21 @@ class ArtworkLoader with WidgetsBindingObserver {
   final LinkedHashMap<String, Uint8List> _cache = LinkedHashMap<String, Uint8List>();
   final Map<String, Future<Uint8List?>> _inflight = {};
   final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
-  final Set<http.Client> _clients = {};
+  final Map<String, int> _failedAt = {};
+
+  /// Optional on-disk cache directory; when set, downloaded artwork survives
+  /// restarts so covers show instantly on the next launch and scroll smoothly.
+  Directory? _cacheDir;
+  http.Client? _sharedClient;
+  int _diskWrites = 0;
+
+  /// Attaches the persistent artwork cache directory (called once at startup).
+  void attachCacheDir(Directory dir) {
+    _cacheDir = dir;
+    try {
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+    } catch (_) {}
+  }
 
   /// Increments every time the app returns to the foreground.
   final ValueNotifier<int> resumeTick = ValueNotifier<int>(0);
@@ -67,12 +86,10 @@ class ArtworkLoader with WidgetsBindingObserver {
     _resumed = resumed;
     if (!resumed) {
       // Abort in-flight artwork downloads and release queued waiters.
-      for (final client in _clients.toList()) {
-        try {
-          client.close();
-        } catch (_) {}
-      }
-      _clients.clear();
+      try {
+        _sharedClient?.close();
+      } catch (_) {}
+      _sharedClient = null;
       _inflight.clear();
       while (_waiters.isNotEmpty) {
         final waiter = _waiters.removeFirst();
@@ -98,15 +115,88 @@ class ArtworkLoader with WidgetsBindingObserver {
     final hit = peek(url);
     if (hit != null) return SynchronousFuture<Uint8List?>(hit);
     if (!_resumed) return Future<Uint8List?>.value(null);
+    final failedAt = _failedAt[url];
+    if (failedAt != null) {
+      final age = DateTime.now().millisecondsSinceEpoch - failedAt;
+      if (age >= 0 && age < _failureTtl.inMilliseconds) {
+        return Future<Uint8List?>.value(null);
+      }
+      _failedAt.remove(url);
+    }
     final pending = _inflight[url];
     if (pending != null) return pending;
     _ensureObserver();
-    final future = _enqueue(() => _download(url));
+    final future = _enqueue(() => _loadFromDiskOrNetwork(url));
     _inflight[url] = future;
     future.whenComplete(() {
       if (identical(_inflight[url], future)) _inflight.remove(url);
     });
     return future;
+  }
+
+  Future<Uint8List?> _loadFromDiskOrNetwork(String url) async {
+    final disk = await _readDisk(url);
+    if (disk != null && isLikelyImage(disk)) {
+      _put(url, disk);
+      return disk;
+    }
+    final bytes = await _download(url);
+    if (bytes == null) {
+      _failedAt[url] = DateTime.now().millisecondsSinceEpoch;
+    } else {
+      unawaited(_writeDisk(url, bytes));
+    }
+    return bytes;
+  }
+
+  File? _diskFile(String url) {
+    final dir = _cacheDir;
+    if (dir == null) return null;
+    final name = '${md5Hex(url)}.img';
+    return File('${dir.path}${Platform.pathSeparator}$name');
+  }
+
+  Future<Uint8List?> _readDisk(String url) async {
+    final file = _diskFile(url);
+    if (file == null) return null;
+    try {
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > maxBytes) return null;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeDisk(String url, Uint8List bytes) async {
+    final file = _diskFile(url);
+    if (file == null) return;
+    try {
+      final dir = file.parent;
+      if (!await dir.exists()) await dir.create(recursive: true);
+      await file.writeAsBytes(bytes, flush: false);
+      _diskWrites++;
+      // Periodically trim the oldest cached covers so the folder stays bounded.
+      if (_diskWrites % 24 == 0) unawaited(_pruneDisk(dir));
+    } catch (_) {}
+  }
+
+  Future<void> _pruneDisk(Directory dir) async {
+    try {
+      final files = <File>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is File && entity.path.endsWith('.img')) files.add(entity);
+      }
+      if (files.length <= maxDiskEntries) return;
+      files.sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
+      final removeCount = files.length - maxDiskEntries;
+      for (var i = 0; i < removeCount; i++) {
+        try {
+          await files[i].delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   Future<Uint8List?> _enqueue(Future<Uint8List?> Function() task) async {
@@ -133,8 +223,7 @@ class ArtworkLoader with WidgetsBindingObserver {
   Future<Uint8List?> _download(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) return null;
-    final client = http.Client();
-    _clients.add(client);
+    final client = _sharedClient ??= http.Client();
     try {
       final resp = await client.get(uri, headers: const {
         'User-Agent': _userAgent,
@@ -148,11 +237,6 @@ class ArtworkLoader with WidgetsBindingObserver {
       return bytes;
     } catch (_) {
       return null;
-    } finally {
-      _clients.remove(client);
-      try {
-        client.close();
-      } catch (_) {}
     }
   }
 
@@ -197,7 +281,11 @@ class ArtworkLoader with WidgetsBindingObserver {
     _cache.clear();
     _inflight.clear();
     _waiters.clear();
-    _clients.clear();
+    _failedAt.clear();
+    try {
+      _sharedClient?.close();
+    } catch (_) {}
+    _sharedClient = null;
     _active = 0;
     _resumed = true;
   }

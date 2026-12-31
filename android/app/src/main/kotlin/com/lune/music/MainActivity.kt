@@ -63,6 +63,12 @@ class MainActivity : FlutterActivity() {
                         )
                         result.success(map)
                     }
+                    "supportsAtomicIsland" -> result.success(LuneAtomicIsland.isSupported())
+                    "hasOverlayPermission" -> result.success(DesktopLyricHolder.hasPermission(applicationContext))
+                    "openOverlayPermission" -> {
+                        DesktopLyricHolder.openPermissionSettings(applicationContext)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

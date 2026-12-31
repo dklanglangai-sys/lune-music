@@ -32,10 +32,16 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
+  // Tabs are built lazily: only the pages the user has actually opened are
+  // constructed, keeping the first frame light and startup fast.
+  final Set<int> _visitedTabs = {0};
 
   void _go(int index) {
     if (_tab == index) return;
-    setState(() => _tab = index);
+    setState(() {
+      _visitedTabs.add(index);
+      _tab = index;
+    });
   }
 
   Future<void> _openPlayer() => openNowPlaying(context);
@@ -83,23 +89,28 @@ class _AppShellState extends State<AppShell> {
     final wide = width >= 1000;
 
     final pages = [
-      HomeScreen(
-        onNavigate: _go,
-        onOpenSettings: _openSettings,
-        onOpenPlaylist: _openPlaylist,
-        onOpenDiscover: _openDiscover,
-        onOpenSources: _openSources,
-        onOpenLibrary: _openLibrary,
-        onOpenPlaylists: _openPlaylists,
-      ),
-      SearchScreen(onOpenSources: _openSources, onOpenDiscover: _openDiscover),
-      ProfileScreen(
-        onOpenSources: _openSources,
-        onOpenSettings: _openSettings,
-        onOpenLibrary: _openLibrary,
-        onOpenPlaylists: _openPlaylists,
-        onOpenFavorites: () => _openPlaylist('favorites'),
-      ),
+      _visitedTabs.contains(0)
+          ? HomeScreen(
+              onNavigate: _go,
+              onOpenPlaylist: _openPlaylist,
+              onOpenDiscover: _openDiscover,
+              onOpenSources: _openSources,
+              onOpenLibrary: _openLibrary,
+              onOpenPlaylists: _openPlaylists,
+            )
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(1)
+          ? SearchScreen(onOpenSources: _openSources, onOpenDiscover: _openDiscover)
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(2)
+          ? ProfileScreen(
+              onOpenSources: _openSources,
+              onOpenSettings: _openSettings,
+              onOpenLibrary: _openLibrary,
+              onOpenPlaylists: _openPlaylists,
+              onOpenFavorites: () => _openPlaylist('favorites'),
+            )
+          : const SizedBox.shrink(),
     ];
     final content = _GestureNav(
       tab: _tab,
@@ -425,7 +436,7 @@ class _BottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 7, 8, 4),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
           child: Row(
             children: List.generate(_destinations.length, (i) {
               final d = _destinations[i];
@@ -434,35 +445,45 @@ class _BottomNav extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onSelect(i),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        active ? d.activeIcon : d.icon,
-                        size: 23,
-                        color: active ? AppColors.accent : AppColors.sub,
+                  child: Tooltip(
+                    message: d.label,
+                    child: Semantics(
+                      label: d.label,
+                      selected: active,
+                      button: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOut,
+                            width: 44,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: active ? AppColors.accentSoft : Colors.transparent,
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: Icon(
+                              active ? d.activeIcon : d.icon,
+                              size: 23,
+                              color: active ? AppColors.accent : AppColors.sub,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOut,
+                            width: active ? 5 : 0,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: AppColors.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        d.label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                          color: active ? AppColors.accentDeep : AppColors.sub,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        width: active ? 18 : 0,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: AppColors.accent,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               );

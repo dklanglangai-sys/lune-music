@@ -48,7 +48,10 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerController>();
+    context.select<PlayerController, String>(
+      (p) => '${p.equalizerAvailable}|${p.equalizerMessage ?? ''}|${p.equalizerBands.length}|${p.equalizerBands.map((b) => b.gainDb.toStringAsFixed(2)).join(',')}',
+    );
+    final player = context.read<PlayerController>();
     final settings = context.watch<SettingsController>();
     final padding = pagePadding(context);
     final hwBands = player.equalizerBands;

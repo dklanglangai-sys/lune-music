@@ -196,7 +196,12 @@ class _QueueDrawerPanelState extends State<_QueueDrawerPanel> {
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
-    final player = context.watch<PlayerController>();
+    // Rebuild only when the queue / playback state actually changes, never on
+    // per-second position ticks.
+    context.select<PlayerController, String>(
+      (p) => '${p.queue.length}|${p.currentIndex}|${p.current?.id}|${p.isPlaying}|${p.isLoading}',
+    );
+    final player = context.read<PlayerController>();
     final library = context.watch<LibraryController>();
     final queue = player.queue;
     final currentIndex = player.currentIndex;
@@ -545,52 +550,67 @@ class _QueueTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = AppColors.isDark;
+    final accent = AppColors.accent;
+    final warm = AppColors.accentWarm;
+    final isFav = context.select<LibraryController, bool>((l) => l.isFavorite(track.id));
+    final highlightText = dark ? const Color(0xFFA9C9F5) : AppColors.accentDeep;
+    final eqColor = playing ? (dark ? const Color(0xFFA9C9F5) : accent) : (dark ? const Color(0xFF9B83F5) : AppColors.accentDeep);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ScaleTap(
         onTap: onTap,
         pressedScale: 0.985,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
-          padding: const EdgeInsets.fromLTRB(8, 8, 2, 8),
+          padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
           decoration: BoxDecoration(
             gradient: current
                 ? LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      AppColors.accentSoft,
-                      AppColors.accent.withOpacity(0.06),
+                      accent.withOpacity(dark ? 0.24 : 0.16),
+                      warm.withOpacity(dark ? 0.16 : 0.10),
                     ],
                   )
                 : null,
             borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: current ? accent.withOpacity(0.36) : Colors.transparent),
+            boxShadow: current
+                ? [
+                    BoxShadow(color: accent.withOpacity(dark ? 0.24 : 0.18), blurRadius: 20, spreadRadius: -4, offset: const Offset(0, 6)),
+                    BoxShadow(color: warm.withOpacity(dark ? 0.16 : 0.12), blurRadius: 18, spreadRadius: -6, offset: const Offset(0, 4)),
+                  ]
+                : null,
           ),
           child: Row(
             children: [
               SizedBox(
-                width: 44,
+                width: 30,
                 child: Center(
                   child: current
-                      ? EqBars(color: AppColors.accent, size: 14)
+                      ? EqBars(color: eqColor, size: 18)
                       : Text(
                           '${index + 1}'.padLeft(2, '0'),
                           style: AppText.caption.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.faint,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                 ),
               ),
-              CoverArt(track: track, size: 48, radius: 14, shadow: !dark),
+              const SizedBox(width: 6),
+              _QueueCover(track: track, current: current, playing: playing, loading: loading, highlight: highLightColor(dark)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
                       children: [
@@ -600,13 +620,17 @@ class _QueueTile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.body.copyWith(
-                              fontSize: 14.5,
-                              fontWeight: current ? FontWeight.w800 : FontWeight.w600,
-                              color: current ? AppColors.accentDeep : AppColors.ink,
-                              height: 1.2,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: current ? highlightText : AppColors.ink,
+                              height: 1.25,
                             ),
                           ),
                         ),
+                        if (isFav) ...[
+                          const SizedBox(width: 5),
+                          Icon(Icons.favorite_rounded, size: 12, color: dark ? const Color(0xFFB9A6F5) : AppColors.accent),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -614,7 +638,7 @@ class _QueueTile extends StatelessWidget {
                       track.displayArtist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.copyWith(fontSize: 11.5, height: 1.2, color: AppColors.sub),
+                      style: AppText.caption.copyWith(fontSize: 12.5, fontWeight: FontWeight.w500, height: 1.25, color: AppColors.sub),
                     ),
                   ],
                 ),
@@ -626,20 +650,87 @@ class _QueueTile extends StatelessWidget {
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
-                  color: AppColors.sub,
+                  color: dark ? AppColors.faint : AppColors.sub,
                 ),
               ),
-              IconCircleButton(
-                icon: Icons.more_vert_rounded,
-                size: 32,
-                iconSize: 18,
-                background: Colors.transparent,
-                foreground: AppColors.sub,
-                tooltip: '歌曲操作',
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: onMore,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Icon(Icons.more_horiz_rounded, size: 21, color: AppColors.sub),
+                ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  static Color highLightColor(bool dark) => dark ? const Color(0xFFA9C9F5) : AppColors.accent;
+}
+
+/// Cover with the same playing state overlay used by the local song list:
+/// dark scrim, loading spinner / equalizer / pause icon and a highlighted ring.
+class _QueueCover extends StatelessWidget {
+  final Track track;
+  final bool current;
+  final bool playing;
+  final bool loading;
+  final Color highlight;
+  const _QueueCover({required this.track, required this.current, required this.playing, required this.loading, required this.highlight});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: 50,
+      height: 50,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: current ? highlight.withOpacity(0.32) : Colors.black.withOpacity(0.24),
+            blurRadius: current ? 14 : 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CoverArt(track: track, size: 50, radius: 16),
+            if (current)
+              Container(
+                color: const Color(0x4D080A12),
+                alignment: Alignment.center,
+                child: loading
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: highlight),
+                      )
+                    : Icon(
+                        playing ? Icons.graphic_eq_rounded : Icons.pause_rounded,
+                        size: 18,
+                        color: highlight,
+                      ),
+              ),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: current ? highlight.withOpacity(0.6) : AppColors.line.withOpacity(0.5),
+                    width: current ? 1.4 : 1,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

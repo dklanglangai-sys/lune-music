@@ -19,6 +19,7 @@ import 'downloads_screen.dart';
 import 'equalizer_screen.dart';
 import 'listen_together_screen.dart';
 import 'rank_detail_screen.dart';
+import 'recent_plays_screen.dart';
 import 'share_center_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -60,7 +61,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final library = context.watch<LibraryController>();
     final settings = context.watch<SettingsController>();
     final stats = context.watch<ListeningStatsController>();
-    final player = context.watch<PlayerController>();
+    // Read-only reference: rebuilds are driven by fine-grained selects below,
+    // so per-second playback position ticks don't repaint the whole page.
+    final player = context.read<PlayerController>();
     final online = context.watch<OnlineController>();
     final together = context.watch<ListenTogetherController>();
     final padding = pagePadding(context);
@@ -427,7 +430,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     OnlineController online,
     ListenTogetherController together,
   ) {
-    final sleepActive = player.sleepTimerActive;
+    final sleepActive = context.select<PlayerController, bool>((p) => p.sleepTimerActive);
     return SoftCard(
       padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
       radius: 24,
@@ -475,7 +478,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _quickRow(
             icon: Icons.bar_chart_rounded,
             label: '最近播放',
-            onTap: () => _openPanel(context, () => const _RecentPlaysPanel()),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecentPlaysScreen())),
           ),
           _quickDivider(),
           _quickRow(
@@ -866,181 +869,6 @@ class _PanelWatch extends StatelessWidget {
     context.watch<OnlineController>();
     context.watch<ListenTogetherController>();
     return builder();
-  }
-}
-
-/// Recent plays panel shown in the bottom sheet from「我的 → 最近播放」.
-/// Keeps its own expand state so 展开 / 收起 works instantly inside the sheet,
-/// and groups entries by day (今天 / 昨天 / 日期).
-class _RecentPlaysPanel extends StatefulWidget {
-  const _RecentPlaysPanel();
-
-  @override
-  State<_RecentPlaysPanel> createState() => _RecentPlaysPanelState();
-}
-
-class _RecentPlaysPanelState extends State<_RecentPlaysPanel> {
-  static const int _collapsedCount = 6;
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final stats = context.watch<ListeningStatsController>();
-    final player = context.watch<PlayerController>();
-    final recent = stats.recentPlays;
-    final now = DateTime.now();
-    final visible = _expanded ? recent : recent.take(_collapsedCount).toList();
-
-    final dayCounts = <String, int>{};
-    for (final e in recent) {
-      final label = recentDayLabel(e.playedAt, now);
-      dayCounts[label] = (dayCounts[label] ?? 0) + 1;
-    }
-
-    final rows = <Widget>[];
-    String? lastDay;
-    for (final entry in visible) {
-      final dayLabel = recentDayLabel(entry.playedAt, now);
-      if (dayLabel != lastDay) {
-        lastDay = dayLabel;
-        rows.add(_RecentDayHeader(label: dayLabel, count: dayCounts[dayLabel] ?? 0));
-      }
-      rows.add(_recentRow(context, entry, player));
-    }
-
-    return SoftCard(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: AppColors.blueSoft, borderRadius: BorderRadius.circular(11)),
-                child: Icon(Icons.history_rounded, size: 19, color: AppColors.blue),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('最近播放', style: AppText.h3.copyWith(fontSize: 16.5)),
-                    const SizedBox(height: 1),
-                    Text(
-                      recent.isEmpty ? '播放过的歌曲会按天记录在这里' : '按天记录 · 共 ${recent.length} 条播放足迹',
-                      style: AppText.caption.copyWith(fontSize: 11.5),
-                    ),
-                  ],
-                ),
-              ),
-              if (recent.isNotEmpty)
-                Text('${recent.length} 条', style: AppText.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.sub)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (recent.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Icon(Icons.queue_music_rounded, size: 18, color: AppColors.faint),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('还没有最近播放记录，去首页挑一首歌开始聆听吧。', style: AppText.caption.copyWith(fontSize: 12, height: 1.45))),
-                ],
-              ),
-            )
-          else ...[
-            ...rows,
-            if (recent.length > _collapsedCount)
-              Center(
-                child: TextButton(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.accentDeep,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(_expanded ? '收起' : '查看全部 ${recent.length} 条', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _recentRow(BuildContext context, RecentPlay entry, PlayerController player) {
-    final track = entry.track;
-    final isCurrent = player.current?.id == track.id;
-    final t = entry.playedAt;
-    final clock = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => context.read<PlayerController>().playTrackKeepQueue(track),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-        child: Row(
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                CoverArt(track: track, size: 42, radius: 11),
-                if (isCurrent)
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.28), borderRadius: BorderRadius.circular(11)),
-                    child: Icon(player.isPlaying ? Icons.graphic_eq_rounded : Icons.pause_rounded, size: 18, color: Colors.white),
-                  ),
-              ],
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.body.copyWith(fontWeight: FontWeight.w600, fontSize: 13.5, color: isCurrent ? AppColors.accentDeep : AppColors.ink),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(fontSize: 11.5)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(clock, style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint, fontFeatures: const [FontFeature.tabularFigures()])),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecentDayHeader extends StatelessWidget {
-  final String label;
-  final int count;
-  const _RecentDayHeader({required this.label, required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Row(
-        children: [
-          Container(width: 3, height: 12, decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(2))),
-          const SizedBox(width: 6),
-          Text(label, style: AppText.caption.copyWith(fontWeight: FontWeight.w800, color: AppColors.inkSoft, fontSize: 12)),
-          const SizedBox(width: 6),
-          Text('$count 首', style: AppText.caption.copyWith(fontSize: 11, color: AppColors.faint)),
-        ],
-      ),
-    );
   }
 }
 

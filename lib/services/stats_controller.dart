@@ -281,6 +281,14 @@ class ListeningStatsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears the recently played list (used by the detail page's clear button).
+  Future<void> clearRecent() async {
+    if (_recent.isEmpty) return;
+    _recent.clear();
+    notifyListeners();
+    await persist();
+  }
+
   void _schedulePersist() {
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(seconds: 4), () => unawaited(persist()));

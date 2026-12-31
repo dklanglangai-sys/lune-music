@@ -449,8 +449,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
-  /// 新版紧凑播放页顶栏：返回按钮 + 居中「歌曲 / 歌词」切换标签 + 队列按钮。
+  /// 新版紧凑播放页顶栏：返回按钮 + 居中「歌曲 / 歌词」切换标签 + 沉浸式播放 + 队列按钮。
   Widget _compactTopBar(BuildContext context, PlayerController player, Track track) {
+    final immersive = context.select<SettingsController, bool>((s) => s.immersivePlayback);
     return SizedBox(
       height: 46,
       child: Stack(
@@ -476,12 +477,25 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: IconCircleButton(
-              icon: Icons.queue_music_rounded,
-              size: 42,
-              background: AppColors.glass(0.72),
-              tooltip: '播放队列',
-              onTap: () => _openQueueSheet(context, player),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconCircleButton(
+                  icon: immersive ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                  size: 42,
+                  background: AppColors.glass(0.72),
+                  tooltip: immersive ? '退出沉浸式播放' : '沉浸式播放',
+                  onTap: () => _toggleImmersive(context.read<SettingsController>()),
+                ),
+                const SizedBox(width: 8),
+                IconCircleButton(
+                  icon: Icons.queue_music_rounded,
+                  size: 42,
+                  background: AppColors.glass(0.72),
+                  tooltip: '播放队列',
+                  onTap: () => _openQueueSheet(context, player),
+                ),
+              ],
             ),
           ),
         ],
