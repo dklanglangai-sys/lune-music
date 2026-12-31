@@ -49,38 +49,26 @@ void main() {
   });
 
   group('5.7.0 atomic island setting', () {
-    test('defaults to system support and persists the user choice', () async {
+    test('is off by default and persists the user choice', () async {
       final temp = await Directory.systemTemp.createTemp('lune_island_');
-      final storage = StorageService(overrideRoot: temp);
-      await storage.init();
-      final settings = SettingsController(storage, defaultAtomicIsland: true);
-      await settings.init();
-      expect(settings.atomicIslandEnabled, isTrue);
-
-      await settings.setAtomicIslandEnabled(false);
-      expect(settings.atomicIslandEnabled, isFalse);
-
-      final reloaded = SettingsController(storage, defaultAtomicIsland: true);
-      await reloaded.init();
-      expect(reloaded.atomicIslandEnabled, isFalse);
-      await reloaded.setAtomicIslandEnabled(true);
-      expect(reloaded.atomicIslandEnabled, isTrue);
-
-      await reloaded.closeDatabase();
-      reloaded.dispose();
-      await settings.closeDatabase();
-      settings.dispose();
-      if (await temp.exists()) await temp.delete(recursive: true);
-    });
-
-    test('defaults to off when the system does not report support', () async {
-      final temp = await Directory.systemTemp.createTemp('lune_island_off_');
       final storage = StorageService(overrideRoot: temp);
       await storage.init();
       final settings = SettingsController(storage);
       await settings.init();
-      expect(settings.desktopLyricEnabled, isFalse);
       expect(settings.atomicIslandEnabled, isFalse);
+      expect(settings.desktopLyricEnabled, isFalse);
+
+      await settings.setAtomicIslandEnabled(true);
+      expect(settings.atomicIslandEnabled, isTrue);
+
+      final reloaded = SettingsController(storage);
+      await reloaded.init();
+      expect(reloaded.atomicIslandEnabled, isTrue);
+      await reloaded.setAtomicIslandEnabled(false);
+      expect(reloaded.atomicIslandEnabled, isFalse);
+
+      await reloaded.closeDatabase();
+      reloaded.dispose();
       await settings.closeDatabase();
       settings.dispose();
       if (await temp.exists()) await temp.delete(recursive: true);

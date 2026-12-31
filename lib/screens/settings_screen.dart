@@ -296,22 +296,23 @@ class SettingsScreen extends StatelessWidget {
                     color: AppColors.blue,
                     title: '原子岛',
                     subtitle: settings.atomicIslandEnabled
-                        ? '已开启 · 播放时在屏幕顶部显示迷你播放胶囊（需悬浮窗权限）'
-                        : '已关闭 · 开启后在系统支持时于屏幕顶部显示迷你播放胶囊',
+                        ? '已开启 · 播放时向系统原子岛 / 实况窗提供歌曲与播放进度（由系统显示）'
+                        : '已关闭（默认）· 开启后由系统自带的原子岛 / 实况窗显示播放信息，应用不自行绘制悬浮窗',
                     value: settings.atomicIslandEnabled,
                     onChanged: (v) async {
                       await settings.setAtomicIslandEnabled(v);
+                      if (!context.mounted) return;
                       if (v) {
-                        final granted = await AtomicIslandService.hasOverlayPermission();
-                        if (!granted) {
-                          await AtomicIslandService.openOverlayPermissionSettings();
-                          if (context.mounted) {
-                            showLuneSnack(context, '请允许 LuneMusic「显示在其他应用上层」，返回后原子岛会自动显示');
-                          }
-                        } else if (context.mounted) {
-                          showLuneSnack(context, '已开启原子岛', success: true);
-                        }
-                      } else if (context.mounted) {
+                        final supported = await AtomicIslandService.isSupported();
+                        if (!context.mounted) return;
+                        showLuneSnack(
+                          context,
+                          supported
+                              ? '已开启原子岛：播放时由系统原子岛 / 实况窗显示'
+                              : '已开启原子岛同步：当前系统未检测到原子岛能力，将在支持的机型上由系统显示',
+                          success: supported,
+                        );
+                      } else {
                         showLuneSnack(context, '已关闭原子岛');
                       }
                     },

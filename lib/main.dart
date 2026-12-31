@@ -10,7 +10,6 @@ import 'app_info.dart';
 import 'models/source.dart';
 import 'widgets/common.dart';
 import 'services/artwork_loader.dart';
-import 'services/atomic_island_service.dart';
 import 'services/cache_manager.dart';
 import 'services/database_service.dart';
 import 'services/desktop_lyric_service.dart';
@@ -56,9 +55,7 @@ Future<void> main() async {
   final database = DatabaseService(storage);
   await database.init();
 
-  // Atomic island is on by default when the system supports overlay capsules.
-  final islandSupported = await AtomicIslandService.isSupported();
-  final settings = SettingsController(storage, database: database, defaultAtomicIsland: islandSupported);
+  final settings = SettingsController(storage, database: database);
   await settings.init();
   settings.applyTheme(WidgetsBinding.instance.platformDispatcher.platformBrightness);
 

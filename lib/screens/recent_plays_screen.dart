@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/track.dart';
 import '../services/player_controller.dart';
 import '../services/stats_controller.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/track_actions.dart';
 import '../widgets/track_row.dart' show EqBars;
+import 'now_playing_screen.dart';
 
 /// Detailed "最近播放" page: summary card, numbered timeline list with relative
 /// time and per-track actions, plus the closing quote bar. Shared by the home
@@ -224,7 +227,7 @@ class RecentPlaysScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ScaleTap(
-        onTap: () => player.playTrackKeepQueue(track),
+        onTap: () => _openTrack(context, player, track),
         pressedScale: 0.985,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
@@ -337,6 +340,15 @@ class RecentPlaysScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Tapping a history row always opens the player page and starts playback,
+  /// even for songs that failed previously (or were blacklisted): the tap is
+  /// an explicit choice, and the current track is set synchronously so the
+  /// player page never opens on an empty/black screen.
+  void _openTrack(BuildContext context, PlayerController player, Track track) {
+    unawaited(player.playTrackKeepQueue(track, ignoreBlacklist: true));
+    openNowPlaying(context);
   }
 
   Widget _quoteBar(BuildContext context) {

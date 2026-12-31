@@ -55,6 +55,9 @@ object LuneMediaSession {
         var hasTrack: Boolean = false,
         var title: String = "",
         var artist: String = "",
+        var album: String = "",
+        var queue: List<Triple<String, String, String>> = emptyList(),
+        var queueIndex: Int = 0,
         var artworkPath: String = "",
         var artworkUrl: String = "",
         var artworkFile: String = "",
@@ -156,6 +159,15 @@ object LuneMediaSession {
         st.hasTrack = true
         st.title = args["title"] as? String ?: ""
         st.artist = args["artist"] as? String ?: ""
+        st.album = args["album"] as? String ?: ""
+        val rawQueue = args["queue"] as? List<*>
+        st.queue = rawQueue?.mapNotNull { item ->
+            val map = item as? Map<*, *> ?: return@mapNotNull null
+            val id = map["id"]?.toString() ?: ""
+            val title = map["title"]?.toString() ?: ""
+            if (title.isEmpty()) null else Triple(id, title, map["artist"]?.toString() ?: "")
+        } ?: emptyList()
+        st.queueIndex = ((args["queueIndex"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
         st.artworkPath = args["artworkPath"] as? String ?: ""
         st.artworkUrl = args["artworkUrl"] as? String ?: ""
         st.isPlaying = args["isPlaying"] == true
@@ -191,7 +203,6 @@ object LuneMediaSession {
         }
         showNotification(ctx)
         refreshWidget(ctx)
-        LuneAtomicIsland.update(ctx, st.title, st.artist, st.isPlaying, artworkBitmap, st.accentColor, st.atomicIsland)
         LunePlaybackService.setForeground(ctx, true, st.isPlaying || st.keepAlive)
     }
 
@@ -215,7 +226,6 @@ object LuneMediaSession {
         }
         session = null
         refreshWidget(ctx)
-        LuneAtomicIsland.hide(ctx)
         LunePlaybackService.setForeground(ctx, false, false)
     }
 
@@ -268,8 +278,6 @@ object LuneMediaSession {
                     updateSessionState()
                     showNotification(ctx)
                     refreshWidget(ctx)
-                    val st2 = nowPlaying
-                    LuneAtomicIsland.update(ctx, st2.title, st2.artist, st2.isPlaying, artworkBitmap, st2.accentColor, st2.atomicIsland)
                 } catch (e: Throwable) {
                     Log.w(TAG, "apply artwork failed", e)
                 }
@@ -330,6 +338,24 @@ object LuneMediaSession {
         created.setFlags(
             MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
         )
+        try {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            created.setSessionActivity(
+                PendingIntent.getActivity(
+                    ctx,
+                    1,
+                    Intent(ctx, MainActivity::class.java).apply {
+                        action = Intent.ACTION_MAIN
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    },
+                    flags
+                )
+            )
+        } catch (e: Throwable) {
+            Log.w(TAG, "setSessionActivity failed", e)
+        }
         created.setCallback(object : MediaSession.Callback() {
             override fun onPlay() {
                 sendToFlutter("play")
@@ -368,14 +394,18 @@ object LuneMediaSession {
     private fun updateSessionState() {
         val s = session ?: return
         val st = nowPlaying
-        val metadata = MediaMetadata.Builder()
+        val metadataBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, st.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, st.artist)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, st.artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, st.album.ifEmpty { st.artist })
             .putLong(MediaMetadata.METADATA_KEY_DURATION, st.durationMs)
             .apply { artworkBitmap?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
-            .build()
-        s.setMetadata(metadata)
+        if (st.atomicIsland && st.queue.isNotEmpty()) {
+            metadataBuilder
+                .putLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER, (st.queueIndex + 1).toLong())
+                .putLong(MediaMetadata.METADATA_KEY_NUM_TRACKS, st.queue.size.toLong())
+        }
+        s.setMetadata(metadataBuilder.build())
         val favAction = PlaybackState.CustomAction.Builder(
             "favorite",
             if (st.isFavorite) "取消喜欢" else "喜欢",
@@ -403,8 +433,41 @@ object LuneMediaSession {
                 st.positionMs,
                 if (st.isPlaying) 1f else 0f
             )
+            .apply {
+                if (st.atomicIsland && st.queue.isNotEmpty()) {
+                    setActiveQueueItemId(st.queueIndex.coerceIn(0, st.queue.size - 1).toLong())
+                }
+            }
             .build()
         s.setPlaybackState(playback)
+
+        // System island integration: the ROM renders its own live capsule from
+        // the media session. Only publish the extended session data (queue,
+        // extras) while the user has enabled「原子岛」in settings.
+        try {
+            if (st.atomicIsland && st.queue.isNotEmpty()) {
+                val items = st.queue.mapIndexed { index, (id, title, artist) ->
+                    val desc = android.media.MediaDescription.Builder()
+                        .setMediaId(if (id.isEmpty()) index.toString() else id)
+                        .setTitle(title)
+                        .setSubtitle(artist)
+                        .build()
+                    MediaSession.QueueItem(desc, index.toLong())
+                }
+                s.setQueue(items)
+                val extras = Bundle().apply {
+                    putBoolean("lune.atomicIsland", true)
+                    putInt("lune.queueIndex", st.queueIndex)
+                    putInt("lune.queueSize", st.queue.size)
+                }
+                s.setExtras(extras)
+            } else {
+                s.setQueue(null)
+                s.setExtras(null)
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "publish atomic island extras failed", e)
+        }
         s.setActive(true)
     }
 

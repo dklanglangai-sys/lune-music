@@ -70,7 +70,11 @@ double lyricCenterScrollOffset({
 class AnimatedLyricsView extends StatefulWidget {
   final PlayerController player;
   final bool showEmptyState;
-  const AnimatedLyricsView({super.key, required this.player, this.showEmptyState = true});
+
+  /// Forces light, high-contrast colors for dark cinematic surfaces (the
+  /// immersive player's lyric overlay) regardless of the app theme.
+  final bool onDark;
+  const AnimatedLyricsView({super.key, required this.player, this.showEmptyState = true, this.onDark = false});
 
   @override
   State<AnimatedLyricsView> createState() => _AnimatedLyricsViewState();
@@ -194,12 +198,12 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
     }
     if (player.lyric == null) {
       if (player.lyricLoading) {
-        return const _LyricPlaceholder(icon: Icons.graphic_eq_rounded, title: '正在寻找歌词…', loading: true);
+        return _LyricPlaceholder(icon: Icons.graphic_eq_rounded, title: '正在寻找歌词…', loading: true, onDark: widget.onDark);
       }
-      return const _LyricPlaceholder(icon: Icons.music_note_rounded, title: '暂无歌词', subtitle: '闭上眼睛，享受旋律吧');
+      return _LyricPlaceholder(icon: Icons.music_note_rounded, title: '暂无歌词', subtitle: '闭上眼睛，享受旋律吧', onDark: widget.onDark);
     }
     if (_lines.isEmpty) {
-      return const _LyricPlaceholder(icon: Icons.music_note_rounded, title: '暂无歌词', subtitle: '这首歌还没有可显示的歌词');
+      return _LyricPlaceholder(icon: Icons.music_note_rounded, title: '暂无歌词', subtitle: '这首歌还没有可显示的歌词', onDark: widget.onDark);
     }
     final timed = _lines.any((l) => l.time > Duration.zero);
     if (!timed) {
@@ -208,7 +212,15 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
         itemCount: _lines.length,
         itemBuilder: (context, i) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
-          child: Text(_lines[i].text, textAlign: TextAlign.center, style: AppText.body.copyWith(fontSize: 17, height: 1.5)),
+          child: Text(
+            _lines[i].text,
+            textAlign: TextAlign.center,
+            style: AppText.body.copyWith(
+              fontSize: 17,
+              height: 1.5,
+              color: widget.onDark ? const Color(0xFFF7F5FF) : null,
+            ),
+          ),
         ),
       );
     }
@@ -256,6 +268,7 @@ class _AnimatedLyricsViewState extends State<AnimatedLyricsView> {
               progress: progress,
               positionMs: player.position.inMilliseconds,
               animate: animate,
+              onDark: widget.onDark,
               onTap: style.supportsTapSeek ? () => _onSelectLyric(index) : null,
             );
           },
@@ -270,7 +283,8 @@ class _LyricPlaceholder extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool loading;
-  const _LyricPlaceholder({required this.icon, required this.title, this.subtitle, this.loading = false});
+  final bool onDark;
+  const _LyricPlaceholder({required this.icon, required this.title, this.subtitle, this.loading = false, this.onDark = false});
 
   @override
   Widget build(BuildContext context) {
@@ -284,14 +298,14 @@ class _LyricPlaceholder extends StatelessWidget {
             Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.65), shape: BoxShape.circle),
-              child: Icon(icon, size: 24, color: AppColors.faint),
+              decoration: BoxDecoration(color: onDark ? Colors.white.withOpacity(0.14) : Colors.white.withOpacity(0.65), shape: BoxShape.circle),
+              child: Icon(icon, size: 24, color: onDark ? Colors.white54 : AppColors.faint),
             ),
           const SizedBox(height: 12),
-          Text(title, style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: AppColors.sub)),
+          Text(title, style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: onDark ? Colors.white70 : AppColors.sub)),
           if (subtitle != null) ...[
             const SizedBox(height: 4),
-            Text(subtitle!, style: AppText.caption.copyWith(color: AppColors.faint)),
+            Text(subtitle!, style: AppText.caption.copyWith(color: onDark ? Colors.white38 : AppColors.faint)),
           ],
         ],
       ),
@@ -308,6 +322,7 @@ class _LyricLineTile extends StatelessWidget {
   final int positionMs;
   final VoidCallback? onTap;
   final bool animate;
+  final bool onDark;
 
   const _LyricLineTile({
     super.key,
@@ -319,7 +334,14 @@ class _LyricLineTile extends StatelessWidget {
     required this.positionMs,
     required this.onTap,
     this.animate = true,
+    this.onDark = false,
   });
+
+  Color get _ink => onDark ? const Color(0xFFF7F5FF) : _ink;
+  Color get _inkSoft => onDark ? const Color(0xFFDCD8F5) : _inkSoft;
+  Color get _accentDeep => onDark ? const Color(0xFFCFC2FF) : _accentDeep;
+  Color get _accentSoft => onDark ? const Color(0x33CFC2FF) : _accentSoft;
+  Color get _sub => onDark ? const Color(0xB8FFFFFF) : _sub;
 
   @override
   Widget build(BuildContext context) {
@@ -366,7 +388,7 @@ class _LyricLineTile extends StatelessWidget {
                     fontSize: active ? 13.5 : 12,
                     fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                     height: 1.25,
-                    color: active ? AppColors.accentDeep.withOpacity(0.9) : AppColors.sub.withOpacity(passed ? 0.20 : 0.38),
+                    color: active ? _accentDeep.withOpacity(0.9) : _sub.withOpacity(passed ? 0.20 : 0.38),
                   ),
                   child: Text(line.translation, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
@@ -386,7 +408,7 @@ class _LyricLineTile extends StatelessWidget {
         fontSize: active ? 19.5 : 16.5,
         fontWeight: active ? FontWeight.w700 : FontWeight.w500,
         height: 1.3,
-        color: active ? AppColors.ink : AppColors.ink.withOpacity(passed ? 0.28 : 0.48),
+        color: active ? _ink : _ink.withOpacity(passed ? 0.28 : 0.48),
       ),
       textAlign: TextAlign.center,
       child: Text(line.text, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -400,7 +422,7 @@ class _LyricLineTile extends StatelessWidget {
       fontWeight: active ? FontWeight.w800 : FontWeight.w500,
       height: 1.3,
       letterSpacing: active ? -0.4 : 0,
-      color: active ? AppColors.ink : AppColors.ink.withOpacity(passed ? 0.26 : 0.46),
+      color: active ? _ink : _ink.withOpacity(passed ? 0.26 : 0.46),
     );
     final child = AnimatedScale(
       scale: active ? 1.04 : 1.0,
@@ -422,7 +444,7 @@ class _LyricLineTile extends StatelessWidget {
       shaderCallback: (bounds) => LinearGradient(
         begin: Alignment(-1.2 + t * 2.4, -0.4),
         end: Alignment(-0.2 + t * 2.4, 0.4),
-        colors: [AppColors.ink, AppColors.accentDeep, AppColors.accentWarm, AppColors.accentDeep, AppColors.ink],
+        colors: [_ink, _accentDeep, AppColors.accentWarm, _accentDeep, _ink],
         stops: const [0.0, 0.28, 0.5, 0.72, 1.0],
       ).createShader(bounds),
       child: child,
@@ -457,7 +479,7 @@ class _LyricLineTile extends StatelessWidget {
                 fontWeight: active ? FontWeight.w800 : FontWeight.w500,
                 height: 1.25,
                 letterSpacing: active ? 0.2 : 0,
-                color: active ? AppColors.ink : AppColors.inkSoft,
+                color: active ? _ink : _inkSoft,
                 shadows: active ? const [Shadow(color: Color(0x14000000), blurRadius: 10, offset: Offset(0, 4))] : null,
               ),
               textAlign: TextAlign.center,
@@ -476,7 +498,7 @@ class _LyricLineTile extends StatelessWidget {
       fontWeight: active ? FontWeight.w800 : FontWeight.w500,
       height: 1.28,
       letterSpacing: active ? -0.2 : 0,
-      color: active ? AppColors.ink.withOpacity(0.20) : AppColors.ink.withOpacity(passed ? 0.26 : 0.44),
+      color: active ? _ink.withOpacity(0.20) : _ink.withOpacity(passed ? 0.26 : 0.44),
     );
     if (!active) {
       return AnimatedDefaultTextStyle(
@@ -497,7 +519,7 @@ class _LyricLineTile extends StatelessWidget {
           child: ShaderMask(
             blendMode: BlendMode.srcIn,
             shaderCallback: (bounds) => LinearGradient(
-              colors: [AppColors.accent, AppColors.accentDeep, AppColors.accentWarm],
+              colors: [AppColors.accent, _accentDeep, AppColors.accentWarm],
             ).createShader(bounds),
             child: Text(
               line.text,
@@ -527,7 +549,7 @@ class _LyricLineTile extends StatelessWidget {
           fontSize: active ? 21.5 : 16.5,
           fontWeight: active ? FontWeight.w800 : FontWeight.w500,
           height: 1.3,
-          color: active ? Color.lerp(AppColors.ink, AppColors.accentDeep, 0.55 + 0.35 * beat)! : AppColors.ink.withOpacity(passed ? 0.26 : 0.46),
+          color: active ? Color.lerp(_ink, _accentDeep, 0.55 + 0.35 * beat)! : _ink.withOpacity(passed ? 0.26 : 0.46),
           shadows: active
               ? [Shadow(color: AppColors.accent.withOpacity(glow), blurRadius: 16 + 8 * beat, offset: const Offset(0, 2))]
               : null,
@@ -552,7 +574,7 @@ class _LyricLineTile extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: base.copyWith(color: AppColors.ink.withOpacity(passed ? 0.26 : 0.46)),
+        style: base.copyWith(color: _ink.withOpacity(passed ? 0.26 : 0.46)),
       );
     }
     final chars = line.text.split('');
@@ -564,7 +586,7 @@ class _LyricLineTile extends StatelessWidget {
             TextSpan(
               text: chars[i],
               style: base.copyWith(
-                color: i < shown ? Color.lerp(AppColors.ink, AppColors.accentDeep, 0.35) : AppColors.ink.withOpacity(0.16),
+                color: i < shown ? Color.lerp(_ink, _accentDeep, 0.35) : _ink.withOpacity(0.16),
                 shadows: i == shown - 1 && i < chars.length
                     ? [Shadow(color: AppColors.accent.withOpacity(0.45), blurRadius: 12)]
                     : null,
@@ -591,7 +613,7 @@ class _LyricLineTile extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: base.copyWith(color: AppColors.ink.withOpacity(passed ? 0.26 : 0.46)),
+        style: base.copyWith(color: _ink.withOpacity(passed ? 0.26 : 0.46)),
       );
     }
     final chars = line.text.split('');
@@ -607,7 +629,7 @@ class _LyricLineTile extends StatelessWidget {
             child: Text(
               chars[i],
               style: base.copyWith(
-                color: Color.lerp(AppColors.ink, AppColors.accentDeep, 0.30 + 0.30 * math.sin(t * math.pi * 2.1 + i * 0.55).abs()),
+                color: Color.lerp(_ink, _accentDeep, 0.30 + 0.30 * math.sin(t * math.pi * 2.1 + i * 0.55).abs()),
               ),
             ),
           ),
@@ -629,7 +651,7 @@ class _LyricLineTile extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: base.copyWith(color: AppColors.ink.withOpacity(passed ? 0.26 : 0.46)),
+        style: base.copyWith(color: _ink.withOpacity(passed ? 0.26 : 0.46)),
       );
     }
     final chars = line.text.split('');
@@ -663,12 +685,12 @@ class _LyricLineTile extends StatelessWidget {
       fontSize: active ? 21 : 16.5,
       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
       height: 1.32,
-      color: active ? AppColors.ink.withOpacity(0.25) : AppColors.ink.withOpacity(passed ? 0.26 : 0.46),
+      color: active ? _ink.withOpacity(0.25) : _ink.withOpacity(passed ? 0.26 : 0.46),
     );
     if (!active) {
       return Text(line.text, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: dim);
     }
-    final lit = dim.copyWith(color: AppColors.ink, fontWeight: FontWeight.w800);
+    final lit = dim.copyWith(color: _ink, fontWeight: FontWeight.w800);
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -676,7 +698,7 @@ class _LyricLineTile extends StatelessWidget {
           clipper: _SweepClipper(progress),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(5)),
+            decoration: BoxDecoration(color: _accentSoft, borderRadius: BorderRadius.circular(5)),
             child: Text(line.text, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: lit),
           ),
         ),
@@ -702,7 +724,7 @@ class _LyricLineTile extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: base.copyWith(color: AppColors.ink.withOpacity(passed ? 0.26 : 0.46)),
+        style: base.copyWith(color: _ink.withOpacity(passed ? 0.26 : 0.46)),
       );
     }
     final chars = line.text.split('');
@@ -722,7 +744,7 @@ class _LyricLineTile extends StatelessWidget {
               child: Text(
                 chars[i],
                 style: base.copyWith(
-                  color: sung ? Color.lerp(AppColors.ink, AppColors.accentDeep, 0.25 + 0.6 * lift) : AppColors.ink.withOpacity(0.22),
+                  color: sung ? Color.lerp(_ink, _accentDeep, 0.25 + 0.6 * lift) : _ink.withOpacity(0.22),
                   shadows: lift > 0.1 ? [Shadow(color: AppColors.accent.withOpacity(0.4 * lift), blurRadius: 10)] : null,
                 ),
               ),

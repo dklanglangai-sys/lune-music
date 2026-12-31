@@ -24,6 +24,7 @@ import '../widgets/emotion_visualizer.dart';
 import '../widgets/queue_drawer.dart';
 import '../widgets/track_actions.dart';
 import '../widgets/track_share.dart';
+import 'immersive_player.dart';
 
 const List<List<Color>> _backdropPalettes = [
   [Color(0xFF9B83F5), Color(0xFF7858D8), Color(0xFF3A2F5E)],
@@ -103,7 +104,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final next = !settings.immersivePlayback;
     await settings.setImmersivePlayback(next);
     if (!mounted) return;
-    showLuneSnack(context, next ? '已开启沉浸式播放：手机上横屏全屏，左侧封面、右侧歌词' : '已退出沉浸式播放');
+    showLuneSnack(context, next ? '已开启沉浸式播放：横屏影院模式' : '已退出沉浸式播放');
   }
 
   @override
@@ -143,8 +144,37 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     context.select<PlayerController, String?>((p) => p.error);
     context.select<PlayerController, bool>((p) => p.isLoading);
     final player = context.read<PlayerController>();
+    final immersive = context.select<SettingsController, bool>((s) => s.immersivePlayback);
     if (track == null) {
-      return Scaffold(backgroundColor: AppColors.bg, body: SizedBox.shrink());
+      // Never leave the user on a blank black page (e.g. the queue was
+      // cleared while this route was still open).
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.music_off_rounded, size: 40, color: AppColors.faint),
+                const SizedBox(height: 12),
+                Text('还没有正在播放的歌曲', style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Text('从曲库或最近播放里挑一首歌开始吧', style: AppText.caption),
+                const SizedBox(height: 16),
+                PrimaryButton(label: '返回', icon: Icons.arrow_back_rounded, onTap: () => Navigator.of(context).maybePop()),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (immersive) {
+      return ImmersivePlayerView(
+        track: track,
+        player: player,
+        onBack: () => Navigator.of(context).maybePop(),
+        onExitImmersive: () => _toggleImmersive(context.read<SettingsController>()),
+      );
     }
     final basePalette = _backdropPalettes[(int.tryParse(md5Hex(track.paletteKey).substring(0, 4), radix: 16) ?? 0) % _backdropPalettes.length];
     // Blend the track palette with the active theme colour so switching the
@@ -189,11 +219,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           ),
           SafeArea(
             child: LayoutBuilder(builder: (context, constraints) {
-              final immersive = context.select<SettingsController, bool>((s) => s.immersivePlayback);
               final wide = constraints.maxWidth >= 920 && constraints.maxHeight >= 520;
-              if (immersive && _isPhone && constraints.maxWidth > constraints.maxHeight) {
-                return _buildImmersive(context, player, track, constraints);
-              }
               return wide ? _buildWide(context, player, track, constraints) : _buildCompact(context, player, track, constraints);
             }),
           ),
@@ -297,8 +323,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           size: 38,
           iconSize: 19,
           background: AppColors.glass(0.7),
-          tooltip: track.isLocal ? '导出到文件夹' : '下载到本地',
-          onTap: () => showDownloadDialog(context, track),
+          tooltip: track.isLocal ? '本地音乐' : '下载到本地',
+          onTap: track.isLocal
+              ? () => showLuneSnack(context, '正在播放本地音乐，无需下载')
+              : () => showDownloadDialog(context, track),
         ),
         const SizedBox(width: 6),
         IconCircleButton(
@@ -327,7 +355,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           iconSize: 19,
           background: AppColors.glass(0.7),
           tooltip: '更多',
-          onTap: () => showTrackActions(context, track),
+          onTap: () => showTrackActions(context, track, allowExport: false),
         ),
       ],
     );
@@ -675,7 +703,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         _ActionCircle(
           icon: Icons.more_horiz_rounded,
           label: '更多',
-          onTap: () => showTrackActions(context, track),
+          onTap: () => showTrackActions(context, track, allowExport: false),
         ),
       ],
     );
@@ -730,90 +758,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           _controls(context, player, large: false),
         ],
       ),
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- Immersive
-
-  /// Phone landscape fullscreen layout: cover + controls on the left, lyrics
-  /// on the right.
-  Widget _buildImmersive(BuildContext context, PlayerController player, Track track, BoxConstraints constraints) {
-    final lyricOn = context.select<SettingsController, bool>((s) => s.lyricAnimationEnabled);
-    final style = context.select<SettingsController, LyricAnimationStyle>((s) => s.lyricStyle);
-    final emotionOn = context.select<SettingsController, bool>((s) => s.emotionVisualizerEnabled);
-    final artSize = (constraints.maxHeight * 0.52).clamp(108.0, 220.0);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-      child: Column(
-        children: [
-          _topBar(context, player, track),
-          const SizedBox(height: 4),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _artwork(track, player, artSize),
-                        const SizedBox(height: 10),
-                        _trackInfo(context, player, track),
-                        const SizedBox(height: 2),
-                        _Scrubber(player: player, compact: true),
-                        _controls(context, player, large: false),
-                        _errorCard(player),
-                        if (emotionOn) ...[
-                          const SizedBox(height: 8),
-                          EmotionVisualizer(playing: player.isPlaying, height: 24),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  flex: 6,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Row(
-                          children: [
-                            Icon(Icons.lyrics_rounded, size: 17, color: AppColors.inkSoft),
-                            const SizedBox(width: 7),
-                            Text('歌词 · ${lyricOn ? style.label : '静态歌词'}', style: AppText.h3.copyWith(fontSize: 14.5)),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: () => _openQueueSheet(context, player),
-                              icon: const Icon(Icons.queue_music_rounded, size: 15),
-                              label: Text('队列 ${player.queue.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.inkSoft,
-                                backgroundColor: Colors.white.withOpacity(0.65),
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Expanded(child: _frostedPanel(child: AnimatedLyricsView(player: player))),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1452,10 +1396,19 @@ class _DownloadActionCircle extends StatelessWidget {
     final download = context.watch<DownloadController>();
     final library = context.watch<LibraryController>();
     if (track.isLocal) {
+      // Local songs are already on the device: no export shortcut on the
+      // playback page, just the downloaded/available state.
       return _ActionCircle(
-        icon: Icons.file_copy_rounded,
-        label: '导出',
-        onTap: () => showDownloadDialog(context, track),
+        icon: Icons.check_circle_rounded,
+        label: '已下载',
+        active: true,
+        activeColor: AppColors.green,
+        onTap: () => showLuneSnack(
+          context,
+          '正在播放本地音乐，无需下载',
+          success: true,
+          icon: Icons.offline_pin_rounded,
+        ),
       );
     }
     final downloaded = download.isDownloaded(track, library);

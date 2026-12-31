@@ -564,8 +564,10 @@ class PlayerController extends ChangeNotifier {
   /// not already in the queue it is inserted right after the current song, so
   /// browsing a playlist or library and tapping a song never silently wipes
   /// the user's queue — only an explicit "使用此歌单" / "播放全部" does that.
-  Future<void> playTrackKeepQueue(Track track, {bool autoPlay = true}) async {
-    if (_isBlocked(track)) return;
+  Future<void> playTrackKeepQueue(Track track, {bool autoPlay = true, bool ignoreBlacklist = false}) async {
+    // Blacklisted songs are kept out of playlists / queue additions, but an
+    // explicit tap on a song (e.g. from 最近播放) must always start playback.
+    if (!ignoreBlacklist && _isBlocked(track)) return;
     final exact = _queue.indexWhere((t) => t.id == track.id);
     if (exact >= 0) {
       _currentIndex = exact;

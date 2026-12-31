@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -667,7 +668,10 @@ class _RecentlyPlayedSection extends StatelessWidget {
               return SizedBox(
                 width: 80,
                 child: ScaleTap(
-                  onTap: () => player.playTrackKeepQueue(t),
+                  onTap: () {
+                    unawaited(player.playTrackKeepQueue(t, ignoreBlacklist: true));
+                    openNowPlaying(context);
+                  },
                   pressedScale: 0.96,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

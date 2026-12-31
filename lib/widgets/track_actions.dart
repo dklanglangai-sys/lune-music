@@ -21,6 +21,9 @@ Future<void> showTrackActions(
   Track track, {
   String? playlistId,
   bool removeFromLibraryInsteadOfFavorite = false,
+  /// The playback page hides the local "导出到文件夹" entry (exporting is not
+  /// a playback action); other lists keep it.
+  bool allowExport = true,
 }) async {
   final library = context.read<LibraryController>();
   final player = context.read<PlayerController>();
@@ -118,13 +121,14 @@ Future<void> showTrackActions(
                   },
                   color: isFav ? AppColors.accent : null,
                 ),
-                if (track.isLocal)
-                  item(
-                    Icons.file_copy_rounded,
-                    '导出到文件夹…',
-                    () => showDownloadDialog(context, track),
-                  )
-                else if (downloaded)
+                if (track.isLocal) ...[
+                  if (allowExport)
+                    item(
+                      Icons.file_copy_rounded,
+                      '导出到文件夹…',
+                      () => showDownloadDialog(context, track),
+                    ),
+                ] else if (downloaded)
                   item(
                     Icons.check_circle_rounded,
                     '已下载到本地',

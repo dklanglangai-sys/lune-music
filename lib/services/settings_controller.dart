@@ -18,14 +18,9 @@ const int kMinLoadTimeoutSeconds = 5;
 const int kMaxLoadTimeoutSeconds = 180;
 
 class SettingsController extends ChangeNotifier {
-  SettingsController(this.storage, {DatabaseService? database, bool defaultAtomicIsland = false})
-      : _database = database,
-        _defaultAtomicIsland = defaultAtomicIsland;
+  SettingsController(this.storage, {DatabaseService? database}) : _database = database;
   final StorageService storage;
   DatabaseService? _database;
-  /// Default for devices that haven't saved the atomic island preference yet:
-  /// enabled when the system reports support, disabled otherwise.
-  final bool _defaultAtomicIsland;
 
   DatabaseService? get database => _database;
 
@@ -185,7 +180,6 @@ class SettingsController extends ChangeNotifier {
       migratedFromLegacy = data != null;
     }
     final loaded = data;
-    _atomicIslandEnabled = _defaultAtomicIsland;
     if (loaded != null) {
       _themeMode = AppThemeMode.values.firstWhere(
         (e) => e.name == loaded['themeMode']?.toString(),

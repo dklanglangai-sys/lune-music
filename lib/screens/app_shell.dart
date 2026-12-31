@@ -436,7 +436,7 @@ class _BottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 4),
           child: Row(
             children: List.generate(_destinations.length, (i) {
               final d = _destinations[i];
@@ -445,45 +445,35 @@ class _BottomNav extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onSelect(i),
-                  child: Tooltip(
-                    message: d.label,
-                    child: Semantics(
-                      label: d.label,
-                      selected: active,
-                      button: true,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOut,
-                            width: 44,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: active ? AppColors.accentSoft : Colors.transparent,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: Icon(
-                              active ? d.activeIcon : d.icon,
-                              size: 23,
-                              color: active ? AppColors.accent : AppColors.sub,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOut,
-                            width: active ? 5 : 0,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: AppColors.accent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        active ? d.activeIcon : d.icon,
+                        size: 23,
+                        color: active ? AppColors.accent : AppColors.sub,
                       ),
-                    ),
+                      const SizedBox(height: 3),
+                      Text(
+                        d.label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                          color: active ? AppColors.accentDeep : AppColors.sub,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        width: active ? 18 : 0,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );

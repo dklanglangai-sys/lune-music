@@ -99,6 +99,7 @@ class MediaSessionService {
   Future<void> update({
     required String title,
     required String artist,
+    String? album,
     String? artworkPath,
     String? artworkUrl,
     required bool isPlaying,
@@ -108,6 +109,8 @@ class MediaSessionService {
     bool keepAlive = false,
     bool desktopLyricEnabled = false,
     bool atomicIsland = false,
+    List<Map<String, String>> queue = const [],
+    int queueIndex = 0,
     int accentColor = 0xFF8B5CF6,
     WidgetStyle widgetStyle = WidgetStyle.classic,
     (int, int) widgetCells = (4, 2),
@@ -118,6 +121,7 @@ class MediaSessionService {
     _pendingPayload = {
       'title': title,
       'artist': artist,
+      'album': album ?? '',
       'artworkPath': artworkPath ?? '',
       'artworkUrl': artworkUrl ?? '',
       'isPlaying': isPlaying,
@@ -127,6 +131,8 @@ class MediaSessionService {
       'keepAlive': keepAlive,
       'desktopLyricEnabled': desktopLyricEnabled,
       'atomicIsland': atomicIsland,
+      if (atomicIsland) 'queue': queue,
+      if (atomicIsland) 'queueIndex': queueIndex,
       'accentColor': accentColor,
       'widgetStyle': widgetStyle.name,
       'widgetWidthCells': widgetCells.$1,
@@ -348,15 +354,18 @@ class NowPlayingBridge {
     final artworkUrl = (track.artworkUrl?.trim().isNotEmpty ?? false)
         ? track.artworkUrl!.trim()
         : ((resolvedUrl?.trim().isNotEmpty ?? false) ? resolvedUrl!.trim() : null);
+    final atomicIsland = settings.atomicIslandEnabled;
     final signature = [
       track.id,
       track.title,
       track.displayArtist,
+      track.displayAlbum,
       player.isPlaying,
       player.isLoading,
       library?.isFavorite(track.id) ?? false,
       settings.desktopLyricEnabled,
-      settings.atomicIslandEnabled,
+      atomicIsland,
+      if (atomicIsland) '${player.queue.length}@${player.currentIndex}',
       artworkPath ?? '',
       artworkUrl ?? '',
     ].join('|');
@@ -368,6 +377,7 @@ class NowPlayingBridge {
     unawaited(service.update(
       title: track.title,
       artist: track.displayArtist,
+      album: track.displayAlbum,
       artworkPath: artworkPath,
       artworkUrl: artworkUrl,
       isPlaying: player.isPlaying,
@@ -376,7 +386,14 @@ class NowPlayingBridge {
       isFavorite: library?.isFavorite(track.id) ?? false,
       keepAlive: player.isPlaying || player.isLoading,
       desktopLyricEnabled: settings.desktopLyricEnabled,
-      atomicIsland: settings.atomicIslandEnabled,
+      atomicIsland: atomicIsland,
+      queue: atomicIsland
+          ? [
+              for (final t in player.queue.take(40))
+                {'id': t.id, 'title': t.title, 'artist': t.displayArtist},
+            ]
+          : const [],
+      queueIndex: player.currentIndex,
       accentColor: _argb(AppColors.accent),
       widgetStyle: settings.widgetStyle,
       widgetCells: settings.widgetCells,
