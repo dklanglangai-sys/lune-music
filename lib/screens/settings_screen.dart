@@ -426,10 +426,10 @@ class SettingsScreen extends StatelessWidget {
                   _ActionRow(
                     icon: Icons.receipt_long_rounded,
                     color: AppColors.amber,
-                    title: '系统错误日志',
+                    title: '系统日志',
                     subtitle: settings.errorLogEnabled
-                        ? '已开启 · 已记录 ${ErrorLogService.instance?.entries.length ?? 0} 条（多选 / 数据源 / 崩溃 / 同步）'
-                        : '已关闭（默认）· 可选择记录多选操作、自定义源加载、系统崩溃与同步日志',
+                        ? '已开启 · 已记录 ${ErrorLogService.instance?.entries.length ?? 0} 条（使用 / 数据源 / 崩溃 / 同步）'
+                        : '已关闭（默认）· 可记录系统使用、数据源加载、系统崩溃与同步日志',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ErrorLogScreen())),
                   ),
                   _divider(),

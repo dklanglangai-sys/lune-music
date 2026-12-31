@@ -1,24 +1,30 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path/path.dart' as p;
 
+import '../app_info.dart';
 import 'settings_controller.dart';
 import 'storage_service.dart';
 
-/// Categories recorded by the opt-in system error log.
-enum ErrorLogCategory { multiSelect, source, crash, sync }
+/// Categories recorded by the opt-in system log.
+///
+/// [usage] covers everyday app usage (launch, foreground/background switches,
+/// playback start/failures, retries); [source] covers custom data-source
+/// loading and parsing; [crash] captures uncaught errors; [sync] records
+/// listen-together sync failures.
+enum ErrorLogCategory { usage, source, crash, sync }
 
 extension ErrorLogCategoryX on ErrorLogCategory {
   String get label {
     switch (this) {
-      case ErrorLogCategory.multiSelect:
-        return '多选操作';
+      case ErrorLogCategory.usage:
+        return '系统使用';
       case ErrorLogCategory.source:
-        return '自定义源加载';
+        return '数据源加载';
       case ErrorLogCategory.crash:
         return '系统崩溃';
       case ErrorLogCategory.sync:
@@ -51,6 +57,10 @@ class ErrorLogEntry {
     return null;
   }
 
+  /// Human-readable category label, tolerating entries written by older
+  /// versions (for example the removed multi-select category).
+  String get categoryLabel => categoryEnum?.label ?? category;
+
   Map<String, dynamic> toJson() => {
         't': timeMs,
         'c': category,
@@ -76,14 +86,20 @@ class ErrorLogEntry {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
   }
+
+  String formatLine() {
+    final d = detail.trim();
+    return '[$categoryLabel] [$formattedTime] [${level.toUpperCase()}] $message${d.isEmpty ? '' : '\n$d'}';
+  }
 }
 
-/// Opt-in diagnostics log (default OFF, enabled from Settings → 系统错误日志).
+/// Opt-in diagnostics log (default OFF, enabled from Settings → 系统日志).
 ///
-/// Records four categories of events: batch multi-select operations, custom
-/// data-source loading, uncaught system crashes and sync tasks. Entries are
-/// kept in memory and mirrored to `error_logs.jsonl` in the app storage
-/// directory (capped at [maxEntries]) so they survive restarts.
+/// Records system usage, custom data-source loading, uncaught crashes and
+/// sync tasks. Entries are kept in memory and mirrored to `error_logs.jsonl`
+/// in the app storage directory (capped at [maxEntries]) so they survive
+/// restarts. Logs stay on the device until the user explicitly exports or
+/// shares them.
 class ErrorLogService extends ChangeNotifier {
   ErrorLogService({required this.storage, required this.settings});
 
@@ -99,6 +115,8 @@ class ErrorLogService extends ChangeNotifier {
 
   final List<ErrorLogEntry> _entries = [];
   bool _loaded = false;
+  bool _disposed = false;
+  bool _handlersInstalled = false;
   Timer? _persistTimer;
 
   bool get enabled => settings.errorLogEnabled;
@@ -115,7 +133,7 @@ class ErrorLogService extends ChangeNotifier {
 
   void _onSettingsChanged() {
     // When the log is switched off the UI still needs to refresh its switch.
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> _load() async {
@@ -130,7 +148,9 @@ class ErrorLogService extends ChangeNotifier {
             final decoded = jsonDecode(line);
             if (decoded is Map) {
               final e = ErrorLogEntry.fromJson(Map<String, dynamic>.from(decoded));
-              if (e != null) _entries.add(e);
+              // Drop records from removed categories (e.g. the old
+              // multi-select bucket) so legacy files stay clean.
+              if (e != null && e.categoryEnum != null) _entries.add(e);
             }
           } catch (_) {}
           if (_entries.length >= maxEntries) break;
@@ -138,12 +158,12 @@ class ErrorLogService extends ChangeNotifier {
       }
     } catch (_) {}
     _loaded = true;
-    notifyListeners();
+    _safeNotify();
   }
 
-  /// Records an entry. No-op unless the user enabled the error log in settings.
+  /// Records an entry. No-op unless the user enabled the log in settings.
   void log(ErrorLogCategory category, String message, {String? detail, String level = 'error'}) {
-    if (!settings.errorLogEnabled) return;
+    if (_disposed || !settings.errorLogEnabled) return;
     final text = message.trim();
     if (text.isEmpty) return;
     final d = (detail ?? '').trim();
@@ -158,13 +178,43 @@ class ErrorLogService extends ChangeNotifier {
       ),
     );
     if (_entries.length > maxEntries) _entries.removeRange(maxEntries, _entries.length);
-    notifyListeners();
+    _safeNotify();
     _schedulePersist();
   }
 
   /// Static shortcut used across the app; safely ignored when not initialized.
   static void record(ErrorLogCategory category, String message, {String? detail, String level = 'error'}) {
     instance?.log(category, message, detail: detail, level: level);
+  }
+
+  /// Shortcut for system-usage entries (info level by default).
+  static void usage(String message, {String? detail, String level = 'info'}) {
+    instance?.log(ErrorLogCategory.usage, message, detail: detail, level: level);
+  }
+
+  /// Shortcut for data-source loading entries.
+  static void source(String message, {String? detail, String level = 'info'}) {
+    instance?.log(ErrorLogCategory.source, message, detail: detail, level: level);
+  }
+
+  /// Notifies listeners without ever throwing into an error handler or a
+  /// widget build pass: when the tree is mid-build the refresh is deferred to
+  /// the end of the frame instead.
+  void _safeNotify() {
+    if (_disposed) return;
+    try {
+      notifyListeners();
+    } catch (_) {
+      try {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (!_disposed) {
+            try {
+              notifyListeners();
+            } catch (_) {}
+          }
+        });
+      } catch (_) {}
+    }
   }
 
   void _schedulePersist() {
@@ -179,37 +229,98 @@ class ErrorLogService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Forces an immediate flush to disk (used before exporting / sharing so
+  /// the file on disk always matches the list shown on screen).
+  Future<void> flush() async {
+    _persistTimer?.cancel();
+    await _persist();
+  }
+
   Future<void> clear() async {
     _entries.clear();
-    notifyListeners();
+    _safeNotify();
     try {
       if (await _file.exists()) await _file.delete();
     } catch (_) {}
   }
 
-  /// Installs global handlers that capture uncaught framework / platform errors.
+  /// Builds the shareable / exportable plain-text report for [entries]
+  /// (newest first, as stored). The report is written oldest-first so it
+  /// reads chronologically.
+  static String buildExportText({
+    required Iterable<ErrorLogEntry> entries,
+    String version = AppInfo.version,
+    String device = '',
+    DateTime? exportedAt,
+  }) {
+    final list = entries.toList();
+    final now = exportedAt ?? DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp = '${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}:${two(now.minute)}:${two(now.second)}';
+    final buffer = StringBuffer()
+      ..writeln('LuneMusic 系统日志')
+      ..writeln('版本：v$version')
+      ..writeln('导出时间：$stamp')
+      ..writeln('系统：${device.trim().isEmpty ? Platform.operatingSystem : device.trim()}')
+      ..writeln('记录条数：${list.length}')
+      ..writeln('----------------------------------------');
+    if (list.isEmpty) {
+      buffer.writeln('（暂无日志记录）');
+    } else {
+      for (final e in list.reversed) {
+        buffer
+          ..writeln(e.formatLine())
+          ..writeln();
+      }
+    }
+    return buffer.toString().trimRight();
+  }
+
+  /// File name for an exported log, e.g. `lune-logs-20261231-093000.txt`.
+  static String exportFileName([DateTime? now]) {
+    final d = now ?? DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'lune-logs-${d.year}${two(d.month)}${two(d.day)}-${two(d.hour)}${two(d.minute)}${two(d.second)}.txt';
+  }
+
+  /// Installs global handlers that capture uncaught framework / platform
+  /// errors. Safe to call multiple times.
   void installCrashHandlers() {
+    if (_handlersInstalled) return;
+    _handlersInstalled = true;
     final previous = FlutterError.onError;
     FlutterError.onError = (details) {
-      log(
+      _capture(
         ErrorLogCategory.crash,
         details.exceptionAsString(),
-        detail: details.stack?.toString() ?? details.toString(),
+        details.stack?.toString() ?? details.toString(),
       );
-      if (previous != null) {
-        previous(details);
-      } else {
-        FlutterError.presentError(details);
-      }
+      try {
+        if (previous != null) {
+          previous(details);
+        } else {
+          FlutterError.presentError(details);
+        }
+      } catch (_) {}
     };
     PlatformDispatcher.instance.onError = (error, stack) {
-      log(ErrorLogCategory.crash, error.toString(), detail: stack.toString());
-      return false;
+      // Returning true marks the error as handled so an uncaught asynchronous
+      // exception (e.g. a failed network image) can never propagate further
+      // and take the app down mid-playback.
+      _capture(ErrorLogCategory.crash, error.toString(), stack.toString());
+      return true;
     };
+  }
+
+  void _capture(ErrorLogCategory category, String message, String detail) {
+    try {
+      log(category, message, detail: detail);
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _persistTimer?.cancel();
     settings.removeListener(_onSettingsChanged);
     if (instance == this) instance = null;

@@ -99,6 +99,7 @@ class MediaSessionService {
     required int positionMs,
     required int durationMs,
     bool isFavorite = false,
+    bool keepAlive = false,
     int accentColor = 0xFF8B5CF6,
     WidgetStyle widgetStyle = WidgetStyle.classic,
     (int, int) widgetCells = (4, 2),
@@ -115,6 +116,7 @@ class MediaSessionService {
       'positionMs': positionMs,
       'durationMs': durationMs,
       'isFavorite': isFavorite,
+      'keepAlive': keepAlive,
       'accentColor': accentColor,
       'widgetStyle': widgetStyle.name,
       'widgetWidthCells': widgetCells.$1,
@@ -165,6 +167,17 @@ class MediaSessionService {
     } catch (_) {
       return true;
     }
+  }
+
+  /// Tells the native side to keep the process in the foreground with a
+  /// partial wake lock while music is playing or being loaded. This keeps
+  /// source lookups and audio streaming alive when the screen is off.
+  Future<void> setKeepAlive(bool active) async {
+    if (!_isAndroid) return;
+    if (!_initialized) await init();
+    try {
+      await _channel.invokeMethod<void>('keepAlive', {'active': active});
+    } catch (_) {}
   }
 
   /// Removes the notification and deactivates the media session.
@@ -218,6 +231,7 @@ class NowPlayingBridge {
   String? _widgetSettingsSignature;
   bool _visible = false;
   bool _enabled = true;
+  bool _keepAlive = false;
   int _lastPushMs = 0;
   bool _started = false;
 
@@ -256,6 +270,10 @@ class NowPlayingBridge {
     player.removeListener(_onPlayerChanged);
     settings.removeListener(_onSettingsChanged);
     library?.removeListener(_onPlayerChanged);
+    if (_keepAlive) {
+      _keepAlive = false;
+      unawaited(service.setKeepAlive(false));
+    }
   }
 
   void _onSettingsChanged() {
@@ -277,7 +295,17 @@ class NowPlayingBridge {
     _onPlayerChanged(force: true);
   }
 
+  void _syncKeepAlive() {
+    // Keep the foreground service / wake lock alive while audio is playing or
+    // a track is being loaded, regardless of the notification setting.
+    final want = player.isPlaying || player.isLoading;
+    if (want == _keepAlive) return;
+    _keepAlive = want;
+    unawaited(service.setKeepAlive(want));
+  }
+
   void _onPlayerChanged({bool force = false}) {
+    _syncKeepAlive();
     if (!_enabled) {
       if (_visible) {
         _visible = false;
@@ -305,6 +333,7 @@ class NowPlayingBridge {
       track.title,
       track.displayArtist,
       player.isPlaying,
+      player.isLoading,
       library?.isFavorite(track.id) ?? false,
       artworkPath ?? '',
       artworkUrl ?? '',
@@ -325,6 +354,7 @@ class NowPlayingBridge {
       positionMs: player.position.inMilliseconds,
       durationMs: player.duration.inMilliseconds,
       isFavorite: library?.isFavorite(track.id) ?? false,
+      keepAlive: player.isPlaying || player.isLoading,
       accentColor: _argb(AppColors.accent),
       widgetStyle: settings.widgetStyle,
       widgetCells: settings.widgetCells,

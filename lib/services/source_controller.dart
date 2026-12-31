@@ -959,23 +959,46 @@ class SourceController extends ChangeNotifier {
 
     if (primary != null) {
       final resolved = await tryEntry(primary);
-      if (resolved != null) return SourceResolverResult(audio: resolved, entry: primary);
+      if (resolved != null) {
+        _recordResolveSuccess(track, primary.name, resolved);
+        return SourceResolverResult(audio: resolved, entry: primary);
+      }
     }
     // Fallback to fields embedded in the plugin search result.
     final embedded = _embeddedSource(track, mfQ);
-    if (embedded != null) return SourceResolverResult(audio: embedded, entry: primary);
+    if (embedded != null) {
+      ErrorLogService.source(
+        '解析成功：${track.title} - ${track.displayArtist}',
+        detail: '来源：搜索结果内置链接${primary == null ? '' : '\n数据源：${primary.name}'}',
+      );
+      return SourceResolverResult(audio: embedded, entry: primary);
+    }
     // Try every other enabled source on equal footing (MusicFree + LXMUSIC).
     for (final entry in _sources.where((s) => s.enabled && s.canResolve)) {
       if (entry.id == primary?.id) continue;
       final resolved = await tryEntry(entry);
       if (resolved != null) {
         _addLog(entry.id, 'info', '已通过「${entry.name}」解析「${track.title}」');
+        _recordResolveSuccess(track, entry.name, resolved);
         return SourceResolverResult(audio: resolved, entry: entry);
       }
     }
     final failure = errors.isEmpty ? '没有可用的数据源来解析这首歌' : errors.join('；');
     ErrorLogService.record(ErrorLogCategory.source, '解析失败：${track.title} - ${track.displayArtist}', detail: failure);
     throw SourceRuntimeException(failure);
+  }
+
+  void _recordResolveSuccess(Track track, String sourceName, ResolvedAudio resolved) {
+    final host = Uri.tryParse(resolved.url ?? '')?.host ?? '';
+    ErrorLogService.source(
+      '解析成功：${track.title} - ${track.displayArtist}',
+      detail: [
+        '数据源：$sourceName',
+        if ((resolved.resolvedBy ?? '').isNotEmpty) '方式：${resolved.resolvedBy}',
+        if ((resolved.quality ?? '').isNotEmpty) '音质：${resolved.quality}',
+        if (host.isNotEmpty && !track.isLocal) '域名：$host',
+      ].join('\n'),
+    );
   }
 
   SourceEntry? _findSourceByName(String? platform) {

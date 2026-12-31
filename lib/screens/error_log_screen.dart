@@ -1,14 +1,19 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../app_info.dart';
 import '../services/error_log_service.dart';
 import '../services/settings_controller.dart';
+import '../services/share_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
-/// 系统错误日志页：开关默认关闭，开启后记录多选操作、自定义源加载、
-/// 系统崩溃与同步日志，可筛选、复制或清空。
+/// 系统日志页：开关默认关闭，开启后记录系统使用、数据源加载、
+/// 系统崩溃与同步日志，可筛选、导出、分享或清空。
 class ErrorLogScreen extends StatefulWidget {
   const ErrorLogScreen({super.key});
 
@@ -18,10 +23,29 @@ class ErrorLogScreen extends StatefulWidget {
 
 class _ErrorLogScreenState extends State<ErrorLogScreen> {
   ErrorLogCategory? _filter;
+  String _device = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemInfo.load().then((info) {
+      if (!mounted || info.isEmpty) return;
+      final model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
+      final release = info['androidRelease'] ?? '';
+      final sdk = info['sdkInt'] ?? '';
+      final label = [
+        if (model.isNotEmpty) model,
+        if (release.isNotEmpty) 'Android $release',
+        if (sdk.isNotEmpty) 'SDK $sdk',
+      ].join(' · ');
+      if (label.isNotEmpty) setState(() => _device = label);
+    });
+  }
 
   Color _colorFor(ErrorLogCategory? c) {
     switch (c) {
-      case ErrorLogCategory.multiSelect:
+      case ErrorLogCategory.usage:
         return AppColors.blue;
       case ErrorLogCategory.source:
         return AppColors.purple;
@@ -42,6 +66,67 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
         return AppColors.amber;
       default:
         return AppColors.danger;
+    }
+  }
+
+  String _buildReport(List<ErrorLogEntry> visible) => ErrorLogService.buildExportText(
+        entries: visible,
+        version: AppInfo.version,
+        device: _device,
+      );
+
+  Future<void> _shareLogs(List<ErrorLogEntry> visible) async {
+    if (_busy) return;
+    if (visible.isEmpty) {
+      showLuneSnack(context, '还没有可分享的日志');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final text = _buildReport(visible);
+      final file = await LuneShareService.writeTempShareFile(ErrorLogService.exportFileName(), text);
+      final ok = await LuneShareService.share(
+        subject: 'LuneMusic 系统日志',
+        text: 'LuneMusic 系统日志（${visible.length} 条）',
+        filePath: file.path,
+        mimeType: 'text/plain',
+      );
+      if (!mounted) return;
+      if (ok) {
+        showLuneSnack(context, '已调起系统分享，可选择任意应用发送日志文件', success: true, icon: Icons.share_rounded);
+      } else {
+        showLuneSnack(context, '无法调起系统分享，可改用「导出日志」保存到本地', error: true);
+      }
+    } catch (_) {
+      if (mounted) showLuneSnack(context, '分享日志失败，请稍后重试或改用「导出日志」', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _exportLogs(List<ErrorLogEntry> visible) async {
+    if (_busy) return;
+    if (visible.isEmpty) {
+      showLuneSnack(context, '还没有可导出的日志');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final text = _buildReport(visible);
+      final saved = await FilePicker.platform.saveFile(
+        dialogTitle: '导出日志文件',
+        fileName: ErrorLogService.exportFileName(),
+        type: FileType.custom,
+        allowedExtensions: const ['txt'],
+        bytes: Uint8List.fromList(utf8.encode(text)),
+      );
+      if (!mounted) return;
+      if (saved == null) return;
+      showLuneSnack(context, '日志已导出：$saved', success: true, icon: Icons.file_download_done_rounded);
+    } catch (_) {
+      if (mounted) showLuneSnack(context, '导出日志失败，请稍后重试', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -68,25 +153,20 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
                   children: [
                     IconCircleButton(icon: Icons.arrow_back_rounded, size: 40, tooltip: '返回', onTap: () => Navigator.of(context).maybePop()),
                     const SizedBox(width: 12),
-                    Text('系统错误日志', style: AppText.h3),
+                    Text('系统日志', style: AppText.h3),
                     const Spacer(),
                     IconCircleButton(
-                      icon: Icons.copy_rounded,
+                      icon: Icons.share_rounded,
                       size: 38,
-                      tooltip: '复制当前日志',
-                      onTap: () async {
-                        if (visible.isEmpty) {
-                          showLuneSnack(context, '还没有可复制的日志');
-                          return;
-                        }
-                        final text = visible.reversed
-                            .map((e) => '[${e.formattedTime}] [${e.category}] [${e.level}] ${e.message}${e.detail.isEmpty ? '' : '\n${e.detail}'}')
-                            .join('\n\n');
-                        await Clipboard.setData(ClipboardData(text: text));
-                        if (context.mounted) {
-                          showLuneSnack(context, '已复制 ${visible.length} 条日志到剪贴板', success: true, icon: Icons.copy_rounded);
-                        }
-                      },
+                      tooltip: '分享日志',
+                      onTap: () => _shareLogs(visible),
+                    ),
+                    const SizedBox(width: 8),
+                    IconCircleButton(
+                      icon: Icons.file_download_outlined,
+                      size: 38,
+                      tooltip: '导出日志文件',
+                      onTap: () => _exportLogs(visible),
                     ),
                     const SizedBox(width: 8),
                     IconCircleButton(
@@ -118,11 +198,11 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('开启系统错误日志', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
+                              Text('开启系统日志', style: AppText.body.copyWith(fontWeight: FontWeight.w600)),
                               const SizedBox(height: 2),
                               Text(
                                 enabled
-                                    ? '已开启 · 记录多选操作、自定义源加载、系统崩溃与同步日志（最多保留 ${ErrorLogService.maxEntries} 条）'
+                                    ? '已开启 · 记录系统使用、数据源加载、系统崩溃与同步日志（最多保留 ${ErrorLogService.maxEntries} 条）'
                                     : '已关闭（默认）· 开启后才会记录，日志只保存在本机',
                                 style: AppText.caption.copyWith(height: 1.4),
                               ),
@@ -134,7 +214,7 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
                           onChanged: (v) async {
                             await settings.setErrorLogEnabled(v);
                             if (context.mounted) {
-                              showLuneSnack(context, v ? '已开启系统错误日志' : '已关闭系统错误日志，已有记录保留', success: v);
+                              showLuneSnack(context, v ? '已开启系统日志' : '已关闭系统日志，已有记录保留', success: v);
                             }
                           },
                         ),
@@ -173,7 +253,7 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
                           child: Text(
                             enabled
                                 ? '还没有${_filter == null ? '' : '「${_filter!.label}」相关的'}日志记录，进行对应操作或出现错误后会显示在这里。'
-                                : '系统错误日志默认关闭。开启后才会记录多选操作、自定义源加载、系统崩溃与同步日志。',
+                                : '系统日志默认关闭。开启后才会记录系统使用、数据源加载、系统崩溃与同步日志。',
                             style: AppText.caption.copyWith(fontSize: 12.5, height: 1.45),
                           ),
                         ),
@@ -203,7 +283,7 @@ class _ErrorLogScreenState extends State<ErrorLogScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '日志仅用于排查问题：记录批量收藏等多选操作结果、自定义数据源的导入与解析错误、应用未捕获的崩溃信息，以及一起听同步异常。日志不会上传到任何服务器，可随时清空。',
+                          '日志仅用于排查问题：记录系统使用情况（启动、前后台切换、播放开始与加载失败重试等）、数据源加载与解析结果、应用未捕获的崩溃信息，以及一起听同步异常。日志不会上传到任何服务器，可通过右上角导出为文本文件或直接分享，也可随时清空。',
                           style: TextStyle(fontSize: 12.5, height: 1.55, color: AppColors.sub, fontWeight: FontWeight.w500),
                         ),
                       ),
@@ -242,7 +322,6 @@ class _LogTileState extends State<_LogTile> {
   @override
   Widget build(BuildContext context) {
     final e = widget.entry;
-    final cat = e.categoryEnum;
     final hasDetail = e.detail.isNotEmpty;
     return InkWell(
       onTap: hasDetail ? () => setState(() => _expanded = !_expanded) : null,
@@ -256,7 +335,7 @@ class _LogTileState extends State<_LogTile> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(color: widget.categoryColor.withOpacity(0.13), borderRadius: BorderRadius.circular(7)),
-                  child: Text(cat?.label ?? e.category, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: widget.categoryColor)),
+                  child: Text(e.categoryLabel, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: widget.categoryColor)),
                 ),
                 const SizedBox(width: 6),
                 Container(

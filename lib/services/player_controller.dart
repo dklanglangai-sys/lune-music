@@ -10,6 +10,7 @@ import '../models/app_settings.dart';
 import '../models/source.dart';
 import '../models/track.dart';
 import 'cache_manager.dart';
+import 'error_log_service.dart';
 import 'queue_duplicate_policy.dart';
 import 'settings_controller.dart';
 import 'stats_controller.dart';
@@ -91,6 +92,9 @@ class PlayerController extends ChangeNotifier {
   /// than one completed/paused transition when pause()+seek() follow a
   /// completion, which previously let the second event fall through to next()).
   bool _completionHandled = false;
+  /// Whether playback is supposed to be running (set by play/resume, cleared
+  /// by an explicit pause/stop). Used to recover a failed load on resume.
+  bool _wantAutoPlay = false;
   DateTime? _loadingStartedAt;
   bool _timeoutRetryInFlight = false;
   bool _lastAllowOther = false;
@@ -312,7 +316,7 @@ class PlayerController extends ChangeNotifier {
       _interruptionSub = session.interruptionEventStream.listen(_onInterruptionEvent);
       await _noisySub?.cancel();
       _noisySub = session.becomingNoisyEventStream.listen((_) {
-        if (_isPlaying) unawaited(_player.pause());
+        if (_isPlaying) unawaited(_safePause());
       });
     } catch (e) {
       debugPrint('audio session setup failed: $e');
@@ -347,7 +351,7 @@ class PlayerController extends ChangeNotifier {
       );
       if (action == InterruptionAction.pause) {
         _pausedByInterruption = _isPlaying;
-        unawaited(_player.pause());
+        unawaited(_safePause());
       } else if (action == InterruptionAction.duck) {
         _duckedByInterruption = _isPlaying;
         unawaited(_player.setVolume(0.25));
@@ -368,7 +372,7 @@ class PlayerController extends ChangeNotifier {
           allowOtherMusic: allowOther,
         );
         if (action == InterruptionAction.resume && _current != null) {
-          unawaited(_player.play());
+          unawaited(_safePlay());
         }
       }
       notifyListeners();
@@ -610,8 +614,9 @@ class PlayerController extends ChangeNotifier {
       if (startPosition != null && (startPosition - _position).inMilliseconds.abs() > 500) {
         await seek(startPosition);
       }
-      if (autoPlay && !_isPlaying) {
-        unawaited(_player.play());
+      if (autoPlay) {
+        _wantAutoPlay = true;
+        if (!_isPlaying) unawaited(_safePlay());
       }
       notifyListeners();
       _emitPlaybackEvent();
@@ -638,8 +643,9 @@ class PlayerController extends ChangeNotifier {
 
   /// Pauses playback without toggling (used by listen-together sync).
   Future<void> pause() async {
+    _wantAutoPlay = false;
     if (!_isPlaying) return;
-    await _player.pause();
+    await _safePause();
     _emitPlaybackEvent();
     _schedulePersist();
   }
@@ -647,39 +653,63 @@ class PlayerController extends ChangeNotifier {
   /// Resumes the current track without toggling (loads it first if needed).
   Future<void> resume() async {
     if (_current == null) return;
-    if (!_sourceLoaded) {
+    _wantAutoPlay = true;
+    if (!_sourceLoaded || _error != null) {
       await _loadCurrent(autoPlay: true);
       return;
     }
     if (_player.processingState == ProcessingState.completed) {
-      await _player.seek(Duration.zero);
+      await _safeSeek(Duration.zero);
     }
-    unawaited(_player.play());
+    unawaited(_safePlay());
     _emitPlaybackEvent();
   }
 
   Future<void> togglePlayPause() async {
     final track = _current;
     if (track == null) return;
-    if (!_sourceLoaded) {
+    if (!_sourceLoaded || _error != null) {
+      _wantAutoPlay = true;
       await _loadCurrent(autoPlay: true);
       return;
     }
     if (_isPlaying) {
-      await _player.pause();
+      _wantAutoPlay = false;
+      await _safePause();
     } else {
+      _wantAutoPlay = true;
       if (_player.processingState == ProcessingState.completed) {
-        await _player.seek(Duration.zero);
+        await _safeSeek(Duration.zero);
       }
-      unawaited(_player.play());
+      unawaited(_safePlay());
     }
     _emitPlaybackEvent();
     _schedulePersist();
   }
 
+  /// Called when the app returns to the foreground. If playback was supposed
+  /// to continue but the last load failed or never finished (for example a
+  /// source lookup timed out while the screen was off), try again now that
+  /// the app is active and the network is available.
+  Future<void> onAppResumed() async {
+    if (_disposed || _isLoading) return;
+    final track = _current;
+    if (track == null || !_wantAutoPlay) return;
+    if (_sourceLoaded && _error == null) return;
+    ErrorLogService.usage(
+      '回到前台，重新加载：${track.title} - ${track.displayArtist}',
+      detail: _error ?? '上次加载未完成',
+    );
+    _error = null;
+    _consecutiveErrors = 0;
+    _errorSkipScheduled = false;
+    await _loadCurrent(autoPlay: true);
+  }
+
   Future<void> _loadCurrent({bool autoPlay = true, bool timeoutRetry = false}) async {
     final track = _current;
     if (track == null) return;
+    _wantAutoPlay = autoPlay;
     _completionHandled = false;
     _isLoading = true;
     _error = null;
@@ -760,9 +790,19 @@ class PlayerController extends ChangeNotifier {
         } catch (_) {}
       }
       if (autoPlay) {
-        unawaited(_player.play());
+        ErrorLogService.usage(
+          '开始播放：${track.title} - ${track.displayArtist}',
+          detail: [
+            '来源：${track.isLocal ? '本地文件' : '在线音源'}',
+            if ((audio.resolvedBy ?? '').isNotEmpty) '解析：${audio.resolvedBy}',
+            if ((audio.quality ?? '').isNotEmpty) '音质：${audio.quality}',
+          ].join('\n'),
+        );
+        unawaited(_safePlay());
         _stats?.recordPlay(track);
-        onTrackPlayStarted?.call(track.id);
+        try {
+          onTrackPlayStarted?.call(track.id);
+        } catch (_) {}
       }
       notifyListeners();
       _emitPlaybackEvent();
@@ -774,6 +814,11 @@ class PlayerController extends ChangeNotifier {
       // Auto-retry once on timeout when enabled: a second resolve often
       // recovers when the previous attempt hit a slow source.
       if (timedOut && !timeoutRetry && (_settings?.autoRetryOnTimeout ?? true) && !_disposed && _current?.id == track.id) {
+        ErrorLogService.usage(
+          '加载超时，自动重试 1 次：${track.title} - ${track.displayArtist}',
+          detail: '等待 $budget 秒未拿到可用音源',
+          level: 'warn',
+        );
         _isLoading = true;
         _timeoutRetryInFlight = true;
         _error = null;
@@ -791,6 +836,11 @@ class PlayerController extends ChangeNotifier {
       _error = timedOut
           ? '加载超时（等待 $budget 秒未拿到可用音源${timeoutRetry ? '，已自动重试 1 次仍失败' : ''}）。可点击「重试一次」，或在「设置 → 播放 → 等待加载秒数」调大等待时间'
           : _friendlyError(e);
+      ErrorLogService.usage(
+        '播放加载失败：${track.title} - ${track.displayArtist}',
+        detail: '${timedOut ? '等待 $budget 秒超时' : _friendlyError(e)}\n$e',
+        level: timedOut ? 'warn' : 'error',
+      );
       _lyricLoading = false;
       notifyListeners();
       _handlePlayFailure();
@@ -927,10 +977,65 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Starts/resumes playback without ever letting a platform error escape as
+  /// an uncaught async exception. A streaming error is surfaced through the
+  /// regular failure path so the UI can offer a retry instead of the app
+  /// silently dying mid-song.
+  Future<void> _safePlay() async {
+    try {
+      await _player.play();
+    } on PlayerInterruptedException {
+      // Superseded by a newer play()/stop() request; not a playback error.
+    } catch (e, st) {
+      if (_disposed) return;
+      debugPrint('playback failed: $e');
+      ErrorLogService.usage(
+        '播放出错：${_current?.title ?? '未知歌曲'}',
+        detail: '${_friendlyError(e)}\n$st',
+        level: 'error',
+      );
+      _isPlaying = false;
+      _sourceLoaded = false;
+      _error = _friendlyError(e);
+      notifyListeners();
+      _handlePlayFailure();
+    }
+  }
+
+  Future<void> _safePause() async {
+    try {
+      await _player.pause();
+    } catch (e) {
+      debugPrint('pause failed: $e');
+    }
+  }
+
+  Future<void> _safeStop() async {
+    try {
+      await _player.stop();
+    } catch (e) {
+      debugPrint('stop failed: $e');
+    }
+  }
+
+  Future<void> _safeSeek(Duration position) async {
+    try {
+      await _player.seek(position);
+    } catch (e) {
+      debugPrint('seek failed: $e');
+    }
+  }
+
+  Future<void> _replayFromStart() async {
+    await _safeSeek(Duration.zero);
+    await _safePlay();
+  }
+
   void _handlePlayFailure() {
     final policy = failurePolicy;
     if (policy == FailurePolicy.stopPlayback) {
-      unawaited(_player.stop());
+      _wantAutoPlay = false;
+      unawaited(_safeStop());
       _isPlaying = false;
       notifyListeners();
       return;
@@ -985,18 +1090,19 @@ class PlayerController extends ChangeNotifier {
     if (_disposed || _completionHandled) return;
     _completionHandled = true;
     if (_sleepAfterCurrent) {
+      _wantAutoPlay = false;
       _clearSleepState(notify: false);
       _isPlaying = false;
       _position = Duration.zero;
-      unawaited(_player.pause());
-      unawaited(_player.seek(Duration.zero));
+      unawaited(_safePause());
+      unawaited(_safeSeek(Duration.zero));
       notifyListeners();
       _emitPlaybackEvent();
       return;
     }
     if (_repeat == RepeatMode.one) {
       _completionHandled = false;
-      unawaited(_player.seek(Duration.zero).then((_) => _player.play()));
+      unawaited(_replayFromStart());
       return;
     }
     _completionHandled = false;
@@ -1006,8 +1112,8 @@ class PlayerController extends ChangeNotifier {
   Future<void> next({bool auto = false, bool fromError = false}) async {
     if (_queue.isEmpty) return;
     if (auto && _repeat == RepeatMode.one && !fromError) {
-      await _player.seek(Duration.zero);
-      unawaited(_player.play());
+      await _safeSeek(Duration.zero);
+      unawaited(_safePlay());
       return;
     }
     int nextIndex;
@@ -1023,8 +1129,8 @@ class PlayerController extends ChangeNotifier {
       nextIndex = _currentIndex + 1;
       if (nextIndex >= _queue.length) {
         if (auto && !fromError && _repeat == RepeatMode.off) {
-          await _player.pause();
-          await _player.seek(Duration.zero);
+          await _safePause();
+          await _safeSeek(Duration.zero);
           _position = Duration.zero;
           notifyListeners();
           _emitPlaybackEvent();
@@ -1034,8 +1140,8 @@ class PlayerController extends ChangeNotifier {
       }
     }
     if (nextIndex == _currentIndex && _queue.length == 1) {
-      await _player.seek(Duration.zero);
-      unawaited(_player.play());
+      await _safeSeek(Duration.zero);
+      unawaited(_safePlay());
       return;
     }
     _currentIndex = nextIndex;
@@ -1102,9 +1208,9 @@ class PlayerController extends ChangeNotifier {
     await seek(position);
     if (_isPlaying) return;
     if (_player.processingState == ProcessingState.completed) {
-      await _player.seek(position);
+      await _safeSeek(position);
     }
-    unawaited(_player.play());
+    unawaited(_safePlay());
     _emitPlaybackEvent();
     _schedulePersist();
   }
@@ -1269,6 +1375,7 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> clearQueue() async {
+    _wantAutoPlay = false;
     _queue.clear();
     _currentIndex = -1;
     _current = null;
@@ -1278,7 +1385,7 @@ class PlayerController extends ChangeNotifier {
     _isPlaying = false;
     _lyric = null;
     _persistTimer?.cancel();
-    unawaited(_player.stop());
+    unawaited(_safeStop());
     notifyListeners();
     _emitPlaybackEvent();
     await _persist();
@@ -1301,7 +1408,9 @@ class PlayerController extends ChangeNotifier {
     _durSub?.cancel();
     _interruptionSub?.cancel();
     _noisySub?.cancel();
-    _player.dispose();
+    try {
+      _player.dispose();
+    } catch (_) {}
     super.dispose();
   }
 }

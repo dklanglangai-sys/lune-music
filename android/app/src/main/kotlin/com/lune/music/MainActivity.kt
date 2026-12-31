@@ -27,6 +27,16 @@ class MainActivity : FlutterActivity() {
                     LuneMediaSession.clear(applicationContext)
                     result.success(null)
                 }
+                "keepAlive" -> {
+                    val args = call.arguments
+                    @Suppress("UNCHECKED_CAST")
+                    val map = (args as? Map<String, Any?>) ?: emptyMap()
+                    try {
+                        LunePlaybackService.setAwake(applicationContext, map["active"] == true)
+                    } catch (_: Throwable) {
+                    }
+                    result.success(null)
+                }
                 "requestPinWidget" -> {
                     @Suppress("UNCHECKED_CAST")
                     val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()

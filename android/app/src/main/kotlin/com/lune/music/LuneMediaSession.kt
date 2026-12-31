@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
 object LuneMediaSession {
     private const val TAG = "LuneMediaSession"
     private const val CHANNEL_ID = "lune_playback"
-    private const val NOTIFICATION_ID = 0x4C55
+    const val NOTIFICATION_ID = 0x4C55
 
     const val EXTRA_COMMAND = "lune_command"
 
@@ -56,6 +56,7 @@ object LuneMediaSession {
         var durationMs: Long = 0L,
         var accentColor: Int = 0xFF8B5CF6.toInt(),
         var isFavorite: Boolean = false,
+        var keepAlive: Boolean = false,
         var widgetStyle: String = "classic",
         var widgetControlScale: Float = 1.0f
     )
@@ -153,6 +154,7 @@ object LuneMediaSession {
         st.durationMs = (args["durationMs"] as? Number)?.toLong() ?: 0L
         st.accentColor = (args["accentColor"] as? Number)?.toInt() ?: 0xFF8B5CF6.toInt()
         st.isFavorite = args["isFavorite"] == true
+        st.keepAlive = args["keepAlive"] == true
         st.widgetStyle = args["widgetStyle"] as? String ?: "classic"
         st.widgetControlScale = (args["widgetControlScale"] as? Number)?.toFloat() ?: 1.0f
 
@@ -170,10 +172,15 @@ object LuneMediaSession {
             }
         }
 
-        ensureSession(ctx)
-        updateSessionState()
+        try {
+            ensureSession(ctx)
+            updateSessionState()
+        } catch (e: Throwable) {
+            Log.w(TAG, "update session failed", e)
+        }
         showNotification(ctx)
         refreshWidget(ctx)
+        LunePlaybackService.setForeground(ctx, true, st.isPlaying || st.keepAlive)
     }
 
     fun clear(context: Context) {
@@ -196,6 +203,7 @@ object LuneMediaSession {
         }
         session = null
         refreshWidget(ctx)
+        LunePlaybackService.setForeground(ctx, false, false)
     }
 
     // ------------------------------------------------------------- Widget
@@ -225,7 +233,8 @@ object LuneMediaSession {
     private fun startArtworkLoad(ctx: Context, path: String, url: String) {
         val token = ++artworkToken
         val cacheDir = ctx.cacheDir
-        executor.execute {
+        try {
+            executor.execute {
             var file: File? = null
             if (path.isNotEmpty()) {
                 val f = File(path)
@@ -242,10 +251,17 @@ object LuneMediaSession {
                 artworkBitmap = bmp
                 nowPlaying.artworkFile = resolvedPath
                 if (!nowPlaying.hasTrack) return@post
-                updateSessionState()
-                showNotification(ctx)
-                refreshWidget(ctx)
+                try {
+                    updateSessionState()
+                    showNotification(ctx)
+                    refreshWidget(ctx)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "apply artwork failed", e)
+                }
             }
+        }
+        } catch (e: Throwable) {
+            Log.w(TAG, "artwork load rejected", e)
         }
     }
 
@@ -256,7 +272,7 @@ object LuneMediaSession {
                 connectTimeout = 8000
                 readTimeout = 10000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "LuneMusic/1.4")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 LuneMusic/5.6")
             }
             conn.inputStream.use { input ->
                 out.outputStream().use { output -> input.copyTo(output) }
@@ -389,8 +405,22 @@ object LuneMediaSession {
                 return
             }
         }
-        ensureChannel(ctx)
+        val notification = buildNotification(ctx) ?: return
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (e: Throwable) {
+            Log.w(TAG, "notify failed", e)
+        }
+    }
 
+    /**
+     * Builds the media notification for the current state. Also used by
+     * [LunePlaybackService] as the foreground-service notification, so it is
+     * safe to call even before POST_NOTIFICATIONS is granted or a track is set.
+     */
+    fun buildNotification(ctx: Context): Notification? {
+        val st = nowPlaying
+        ensureChannel(ctx)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
 
@@ -440,7 +470,7 @@ object LuneMediaSession {
         builder
             .setSmallIcon(R.drawable.ic_stat_lune)
             .setContentTitle(st.title.ifEmpty { "Lune 音乐" })
-            .setContentText(st.artist.ifEmpty { "未知歌手" })
+            .setContentText(st.artist.ifEmpty { if (st.hasTrack) "未知歌手" else "正在准备播放" })
             .setContentIntent(contentIntent)
             .setDeleteIntent(deleteIntent)
             .setOnlyAlertOnce(true)
@@ -460,12 +490,7 @@ object LuneMediaSession {
         val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)
         session?.sessionToken?.let { style.setMediaSession(it) }
         builder.setStyle(style)
-
-        try {
-            manager.notify(NOTIFICATION_ID, builder.build())
-        } catch (e: Throwable) {
-            Log.w(TAG, "notify failed", e)
-        }
+        return builder.build()
     }
 
     private var fallbackArtwork: Bitmap? = null

@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../models/track.dart';
+import '../services/artwork_loader.dart';
 import '../utils/formatters.dart';
 
 const List<List<Color>> _fallbackPalettes = [
@@ -161,6 +163,12 @@ class CoverArt extends StatelessWidget {
 
 /// Network artwork that upgrades legacy http URLs to https first and falls
 /// back to the original URL (then a generated gradient tile) on failure.
+///
+/// Downloads go through [ArtworkLoader] instead of `Image.network`: bytes are
+/// fetched with browser-like headers, failures resolve to `null` and simply
+/// show the placeholder. No `NetworkImage._loadAsync` exception can escape
+/// into the framework, so a dead cover URL (HTTP 403 etc.) can never disturb
+/// playback or the app lifecycle.
 class _SmartArtwork extends StatefulWidget {
   final String url;
   final double size;
@@ -174,19 +182,34 @@ class _SmartArtwork extends StatefulWidget {
 class _SmartArtworkState extends State<_SmartArtwork> {
   late List<String> _candidates;
   int _index = 0;
+  int _token = 0;
+  Uint8List? _bytes;
+  bool _pendingResume = false;
 
   @override
   void initState() {
     super.initState();
     _buildCandidates();
+    ArtworkLoader.instance.resumeTick.addListener(_onResume);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    ArtworkLoader.instance.resumeTick.removeListener(_onResume);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant _SmartArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
+      _token++;
       _buildCandidates();
       _index = 0;
+      _bytes = null;
+      _pendingResume = false;
+      _load();
     }
   }
 
@@ -199,25 +222,67 @@ class _SmartArtworkState extends State<_SmartArtwork> {
     }
   }
 
+  void _onResume() {
+    if (!mounted || _bytes != null) return;
+    if (_pendingResume && _index < _candidates.length) {
+      _pendingResume = false;
+      _load();
+    }
+  }
+
+  void _load() {
+    if (_index >= _candidates.length) return;
+    final url = _candidates[_index];
+    final cached = ArtworkLoader.instance.peek(url);
+    if (cached != null) {
+      _bytes = cached;
+      if (mounted) setState(() {});
+      return;
+    }
+    _bytes = null;
+    final token = ++_token;
+    ArtworkLoader.instance.load(url).then((data) {
+      if (!mounted || token != _token) return;
+      if (data != null) {
+        setState(() => _bytes = data);
+        return;
+      }
+      if (!ArtworkLoader.instance.isActive) {
+        // Backgrounded: artwork requests are paused, retry after resume.
+        _pendingResume = true;
+        return;
+      }
+      _advance();
+    });
+  }
+
+  void _advance() {
+    if (!mounted || _index >= _candidates.length) return;
+    setState(() {
+      _bytes = null;
+      _index++;
+    });
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_index >= _candidates.length) return widget.fallbackBuilder();
+    final bytes = _bytes;
+    if (bytes == null || _index >= _candidates.length) return widget.fallbackBuilder();
     final current = _candidates[_index];
-    return Image.network(
-      current,
-      key: ValueKey(current),
+    final cacheWidth = (widget.size * 3).round().clamp(64, 1024);
+    return Image.memory(
+      bytes,
+      key: ValueKey('art-$current'),
       width: widget.size,
       height: widget.size,
       fit: BoxFit.cover,
       gaplessPlayback: true,
+      cacheWidth: cacheWidth,
       errorBuilder: (_, __, ___) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _index < _candidates.length) setState(() => _index++);
+          if (mounted) _advance();
         });
-        return widget.fallbackBuilder();
-      },
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
         return widget.fallbackBuilder();
       },
     );

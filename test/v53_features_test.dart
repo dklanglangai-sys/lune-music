@@ -222,13 +222,30 @@ void main() {
       expect(logs.entries, isEmpty);
 
       await settings.setErrorLogEnabled(true);
-      logs.log(ErrorLogCategory.multiSelect, '批量收藏：选中 3 首，成功加入 2 首');
+      logs.log(ErrorLogCategory.usage, '开始播放：晴天 - 周杰伦');
       logs.log(ErrorLogCategory.source, '解析失败：晴天', detail: '某数据源：超时');
       logs.log(ErrorLogCategory.sync, '一起听同步失败');
       logs.log(ErrorLogCategory.crash, 'Exception: boom');
       expect(logs.entries.length, 4);
-      expect(logs.entries.map((e) => e.category), containsAll(['multiSelect', 'source', 'sync', 'crash']));
+      expect(logs.entries.map((e) => e.category), containsAll(['usage', 'source', 'sync', 'crash']));
+      expect(ErrorLogCategory.values.map((c) => c.name), isNot(contains('multiSelect')));
       expect(logs.entries.first.message, 'Exception: boom');
+
+      final report = ErrorLogService.buildExportText(
+        entries: logs.entries,
+        version: '5.6.0',
+        device: 'Pixel 7 · Android 14',
+        exportedAt: DateTime(2026, 12, 31, 9, 30),
+      );
+      expect(report, contains('LuneMusic 系统日志'));
+      expect(report, contains('版本：v5.6.0'));
+      expect(report, contains('系统：Pixel 7 · Android 14'));
+      expect(report, contains('记录条数：4'));
+      expect(report, contains('[系统使用]'));
+      expect(report, contains('[数据源加载]'));
+      expect(report, contains('开始播放：晴天 - 周杰伦'));
+      // Oldest entry first so the report reads chronologically.
+      expect(report.indexOf('开始播放：晴天'), lessThan(report.indexOf('Exception: boom')));
 
       await logs.clear();
       expect(logs.entries, isEmpty);
@@ -236,6 +253,43 @@ void main() {
       await settings.closeDatabase();
       settings.dispose();
       if (await temp.exists()) await temp.delete(recursive: true);
+    });
+  });
+
+  group('System error log export', () {
+    test('legacy multi-select records are dropped when loading', () async {
+      final temp = await Directory.systemTemp.createTemp('lune_errlog_legacy_');
+      final storage = StorageService(overrideRoot: temp);
+      await storage.init();
+      await File(p.join(temp.path, 'error_logs.jsonl')).writeAsString([
+        jsonEncode({'t': 1700000000000, 'c': 'multiSelect', 'l': 'info', 'm': '批量收藏：选中 3 首', 'd': ''}),
+        jsonEncode({'t': 1700000001000, 'c': 'usage', 'l': 'info', 'm': '应用启动 · v5.6.0', 'd': ''}),
+        jsonEncode({'t': 1700000002000, 'c': 'source', 'l': 'error', 'm': '解析失败：晴天', 'd': '某数据源：超时'}),
+      ].join('\n'));
+      final settings = SettingsController(storage);
+      await settings.init();
+      final logs = ErrorLogService(storage: storage, settings: settings);
+      await logs.init();
+
+      expect(logs.entries.length, 2);
+      expect(logs.entries.any((e) => e.category == 'multiSelect'), isFalse);
+      expect(logs.entries.first.message, '解析失败：晴天');
+
+      // Exporting and re-parsing keeps the remaining entries intact.
+      final report = ErrorLogService.buildExportText(entries: logs.entries, version: '5.6.0');
+      expect(report, isNot(contains('批量收藏')));
+      expect(report, contains('解析失败：晴天'));
+      expect(report, contains('应用启动'));
+
+      logs.dispose();
+      await settings.closeDatabase();
+      settings.dispose();
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+
+    test('export file name is timestamped and filesystem friendly', () {
+      final name = ErrorLogService.exportFileName(DateTime(2026, 12, 31, 9, 5, 3));
+      expect(name, 'lune-logs-20261231-090503.txt');
     });
   });
 

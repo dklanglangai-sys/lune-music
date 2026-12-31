@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'app_info.dart';
 import 'models/source.dart';
 import 'widgets/common.dart';
 import 'services/cache_manager.dart';
@@ -44,6 +45,27 @@ Future<void> main() async {
   final settings = SettingsController(storage, database: database);
   await settings.init();
   settings.applyTheme(WidgetsBinding.instance.platformDispatcher.platformBrightness);
+
+  // Opt-in system log (default off): initialised before the heavy services so
+  // startup problems and uncaught errors are captured from the very start.
+  final errorLogs = ErrorLogService(storage: storage, settings: settings);
+  await errorLogs.init();
+  errorLogs.installCrashHandlers();
+  var deviceLabel = '';
+  try {
+    final info = await SystemInfo.load();
+    if (info.isNotEmpty) {
+      final model = '${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim();
+      final release = info['androidRelease'] ?? '';
+      final sdk = info['sdkInt'] ?? '';
+      deviceLabel = [
+        if (model.isNotEmpty) model,
+        if (release.isNotEmpty) 'Android $release',
+        if (sdk.isNotEmpty) 'SDK $sdk',
+      ].join(' · ');
+    }
+  } catch (_) {}
+  ErrorLogService.usage('应用启动 · v${AppInfo.version}', detail: deviceLabel);
 
   final stats = ListeningStatsController(storage);
   await stats.init();
@@ -90,7 +112,9 @@ Future<void> main() async {
   player.lyricFetcher = (track, audio) => sources.fetchLyric(track, audio: audio);
   player.artworkFetcher = sources.fetchArtwork;
   player.isBlacklisted = library.isBlacklisted;
-  player.onTrackPlayStarted = (trackId) => unawaited(library.recordPlayIncrement(trackId));
+  player.onTrackPlayStarted = (trackId) {
+    unawaited(library.recordPlayIncrement(trackId).then<void>((_) {}, onError: (_) {}));
+  };
   player.confirmDuplicateQueueAdd = (track) async {
     final ctx = LuneApp.rootKey.currentContext;
     if (ctx == null) return true;
@@ -114,17 +138,17 @@ Future<void> main() async {
   await MediaSessionService.instance.init();
   final nowPlayingBridge = NowPlayingBridge(player: player, settings: settings, library: library)..start();
 
-  // Opt-in error log (default off): captures crashes and feature logs once enabled.
-  final errorLogs = ErrorLogService(storage: storage, settings: settings);
-  await errorLogs.init();
-  errorLogs.installCrashHandlers();
-
   // Desktop lyric overlay (Android): pushes current lyric lines + style.
   final desktopLyric = DesktopLyricBridge(player: player, settings: settings);
   await desktopLyric.init();
 
   AppLifecycleListener(
-    onResume: () => unawaited(desktopLyric.onResume()),
+    onResume: () {
+      ErrorLogService.usage('应用回到前台');
+      unawaited(desktopLyric.onResume());
+      unawaited(player.onAppResumed());
+    },
+    onPause: () => ErrorLogService.usage('应用进入后台'),
     onDetach: () {
       desktopLyric.dispose();
       nowPlayingBridge.dispose();
